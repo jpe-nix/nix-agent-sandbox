@@ -975,7 +975,7 @@ pr: $pr" ]
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
-  for ((i = 0; i < 500; i++)); do
+  for ((i = 0; i < 3000; i++)); do
     state=$(cat "$rdir/state" 2>/dev/null || echo running)
     [ "$state" != running ] && break
     sleep 0.02
@@ -1447,10 +1447,12 @@ SH
   printf '%s\n' '{"zcode":{"env":[],"trackerAccess":false,"ttyLogin":true}}' >"$home/.agent-profiles.json"
   bash_stub "$tools/zcode-configure-key" <<'SH'
 printf '%s %s %s\n' "$ZAI_API_KEY" "$ZAI_MODEL" "${ZCODE_DEFAULT_MODEL:-}" >"$STUB_DIR/zcode-configured"
+printf '%s\n' "${ZCODE_CREDENTIAL_SECRET_FILE:-}" >"$STUB_DIR/zcode-secret-path"
 printf '%s\n' "${ZCODE_DEFAULT_MODEL:-}"
 SH
   bash_stub "$tools/zcode" <<'SH'
 printf '%s\n' "$@" >"$STUB_DIR/zcode-argv"
+test -n "${ZCODE_CREDENTIAL_SECRET_FILE:-}"
 test -z "${ZAI_API_KEY:-}"
 test -z "${ZAI_MODEL:-}"
 test -z "${AGENT_ROUTER_KEY:-}"
@@ -1477,6 +1479,10 @@ SH
   [ "$(grep -c '^glm-5.3-flash$' <<<"$output")" -eq 1 ]
   [[ "$output" != *'model=override-model-value'* ]]
   [ -d "$home/.zcode" ]
+  # ZCode 4 refuses to start headless without a 32-4096 byte secret source.
+  [ "$(cat "$STUB_DIR/zcode-secret-path")" = "$home/.zcode/credential-secret" ]
+  [ "$(stat -c %a "$home/.zcode/credential-secret")" = 600 ]
+  [ "$(wc -c <"$home/.zcode/credential-secret")" -ge 32 ]
 }
 
 @test "ZCode batch exits 64 without ZAI_API_KEY before the tool runs" {

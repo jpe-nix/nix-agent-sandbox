@@ -233,7 +233,7 @@ let
   '';
 in
 dockerTools.streamLayeredImage {
-  name = "ghcr.io/dryvist/nix-agent-sandbox/agent";
+  name = "ghcr.io/jpe-nix/nix-agent-sandbox/agent";
   tag = "latest";
 
   contents =

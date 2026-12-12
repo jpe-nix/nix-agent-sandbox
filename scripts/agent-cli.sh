@@ -4,7 +4,7 @@
 # Docker — locally, or on the docker-host VM via --host (DOCKER_HOST=ssh://).
 # Autonomy comes from the image, not from how the host shell was blessed.
 
-IMAGE="${AGENT_IMAGE:-ghcr.io/dryvist/nix-agent-sandbox/agent:latest}"
+IMAGE="${AGENT_IMAGE:-ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest}"
 
 # Per-run transcript spool root on a --host docker daemon. A host-side log
 # shipper can tail this tree to keep each run's session records after the

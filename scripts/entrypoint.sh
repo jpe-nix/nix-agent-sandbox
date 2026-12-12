@@ -93,6 +93,17 @@ require_zai_model() {
   unset ZAI_MODEL
 }
 
+# ZCode 4 stores its key encrypted and needs a secret when the container has no
+# OS credential store. The secret file lives beside the store so a restarted
+# service can still read it; a caller-supplied secret source wins.
+zcode_credential_secret() {
+  [ -z "${ZCODE_CREDENTIAL_SECRET:-}" ] && [ -z "${ZCODE_CREDENTIAL_SECRET_FILE:-}" ] || return 0
+  ZCODE_CREDENTIAL_SECRET_FILE="${ZCODE_DATA_BASE_DIR}/credential-secret"
+  [ -s "${ZCODE_CREDENTIAL_SECRET_FILE}" ] ||
+    (umask 077 && head -c 48 /dev/urandom | base64 >"${ZCODE_CREDENTIAL_SECRET_FILE}")
+  export ZCODE_CREDENTIAL_SECRET_FILE
+}
+
 require_cursor_api_key() {
   [ -n "${CURSOR_API_KEY:-}" ] || {
     echo "agent-entrypoint: CURSOR_API_KEY is missing; set it in OpenBao secrets-external/data/ai/saas/cursor." >&2
@@ -673,6 +684,7 @@ case "${AGENT_TOOL}" in
     }
     export ZCODE_DATA_BASE_DIR="${ZCODE_DATA_BASE_DIR:-${HOME}/.zcode}"
     mkdir -p "${ZCODE_DATA_BASE_DIR}"
+    zcode_credential_secret
     require_zai_model
     ZCODE_DEFAULT_MODEL=glm-5.3-flash \
       ZAI_MODEL="${zai_model}" ZAI_API_KEY="${ZAI_API_KEY}" zcode-configure-key || exit $?
@@ -769,6 +781,7 @@ case "${AGENT_TOOL}" in
     require_zai_model
     export ZCODE_DATA_BASE_DIR="${ZCODE_DATA_BASE_DIR:-${HOME}/.zcode}"
     mkdir -p "${ZCODE_DATA_BASE_DIR}"
+    zcode_credential_secret
     ZAI_API_KEY="${ZAI_SUBSCRIPTION_KEY}" zcode-configure-key || exit $?
     export ZCODE_SERVER_AUTH_TOKEN="${AGENT_WEB_TOKEN}"
     export ZCODE_SERVER_HOST="${AGENT_SERVER_HOST:-0.0.0.0}"

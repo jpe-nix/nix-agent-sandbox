@@ -41,7 +41,7 @@ nix profile install "github:dryvist/nix-agent-sandbox?ref=vN#agent-cli"
 ```
 
 The agent image itself is published by CI to
-`ghcr.io/dryvist/nix-agent-sandbox/agent:latest` (multi-arch); the CLI
+`ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest` (multi-arch); the CLI
 pulls it on first use. Building the image locally requires a Linux
 builder: `nix build .#agent-image`.
 

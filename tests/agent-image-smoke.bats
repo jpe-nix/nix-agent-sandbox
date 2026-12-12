@@ -3,7 +3,7 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
-  export SANDBOX_IMAGE_UNDER_TEST="${AGENT_IMAGE_UNDER_TEST:-ghcr.io/dryvist/nix-agent-sandbox/agent:latest}"
+  export SANDBOX_IMAGE_UNDER_TEST="${AGENT_IMAGE_UNDER_TEST:-ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest}"
 }
 
 @test "all agent CLIs print a version as uid 1000 without baked OpenCode provider config" {

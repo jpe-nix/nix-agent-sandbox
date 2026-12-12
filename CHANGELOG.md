@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.30.4](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.30.3...v1.30.4) (2026-12-12)
+
+
+### Bug Fixes
+
+* **ci:** hold Determinate Nix at 3.24.5 so the Nix store cache restores ([#284](https://github.com/jpe-nix/nix-agent-sandbox/issues/284)) ([aa1d2e8](https://github.com/jpe-nix/nix-agent-sandbox/commit/aa1d2e8d546d2514c8ee77bf81c6efb2b98e0ffc))
+
+## [1.30.3](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.30.2...v1.30.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* **image:** publish the agent image under ghcr.io/jpe-nix ([#281](https://github.com/jpe-nix/nix-agent-sandbox/issues/281)) ([4a15610](https://github.com/jpe-nix/nix-agent-sandbox/commit/4a15610b505c2495be8cad202ad835300028d4ce))
+
+## [1.30.2](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.30.1...v1.30.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **agent-image:** ship findutils so jobs can run find ([#277](https://github.com/jpe-nix/nix-agent-sandbox/issues/277)) ([b06f5ce](https://github.com/jpe-nix/nix-agent-sandbox/commit/b06f5ce5cd6839f3ebcd03637078a420b5d0b701))
+
 ## [1.30.1](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.30.0...v1.30.1) (2026-12-11)
 
 

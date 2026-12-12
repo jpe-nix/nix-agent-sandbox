@@ -56,14 +56,19 @@ jobs:
         run: bash tests/ci-check-scope.sh
 
       - name: Install Nix
+        # Held at 3.24.5: cache-nix-action cannot merge a 3.25.0 store database (nix-community/cache-nix-action#372).
         uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
+
+      - name: Get Nix version
+        id: nixver
+        run: echo "version=$(nix --version | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
 
       - name: Cache Nix Store
         uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
-          primary-key: nix-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('flake.lock') }}
+          primary-key: nix-${{ runner.os }}-${{ matrix.arch }}-${{ steps.nixver.outputs.version }}-${{ hashFiles('flake.lock') }}
           restore-prefixes-first-match: |
-            nix-${{ runner.os }}-${{ matrix.arch }}-
+            nix-${{ runner.os }}-${{ matrix.arch }}-${{ steps.nixver.outputs.version }}-
           gc-max-store-size-linux: 6G
           save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
@@ -103,9 +108,9 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-          docker tag ghcr.io/dryvist/nix-agent-sandbox/agent:latest \
-            "ghcr.io/dryvist/nix-agent-sandbox/agent:latest-$ARCH"
-          docker push "ghcr.io/dryvist/nix-agent-sandbox/agent:latest-$ARCH"
+          docker tag ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest \
+            "ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest-$ARCH"
+          docker push "ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest-$ARCH"
 
   suite:
     # The full flake suite runs beside the image build on a push to main, so
@@ -129,14 +134,19 @@ jobs:
           persist-credentials: false
 
       - name: Install Nix
+        # Held at 3.24.5: cache-nix-action cannot merge a 3.25.0 store database (nix-community/cache-nix-action#372).
         uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
+
+      - name: Get Nix version
+        id: nixver
+        run: echo "version=$(nix --version | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
 
       - name: Cache Nix Store
         uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
-          primary-key: nix-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('flake.lock') }}
+          primary-key: nix-${{ runner.os }}-${{ matrix.arch }}-${{ steps.nixver.outputs.version }}-${{ hashFiles('flake.lock') }}
           restore-prefixes-first-match: |
-            nix-${{ runner.os }}-${{ matrix.arch }}-
+            nix-${{ runner.os }}-${{ matrix.arch }}-${{ steps.nixver.outputs.version }}-
           gc-max-store-size-linux: 6G
           # The build job saves this key; two writers would race for it.
           save: false
@@ -159,7 +169,7 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-          docker manifest create ghcr.io/dryvist/nix-agent-sandbox/agent:latest \
-            ghcr.io/dryvist/nix-agent-sandbox/agent:latest-amd64 \
-            ghcr.io/dryvist/nix-agent-sandbox/agent:latest-arm64
-          docker manifest push ghcr.io/dryvist/nix-agent-sandbox/agent:latest
+          docker manifest create ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest \
+            ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest-amd64 \
+            ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest-arm64
+          docker manifest push ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest
