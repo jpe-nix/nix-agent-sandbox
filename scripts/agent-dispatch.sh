@@ -594,7 +594,7 @@ publish_fix_token() {
   local max_bytes="${AGENT_PUBLISH_MAX_BYTES:-8388608}" max_files="${AGENT_FIX_MAX_FILES:-20}"
   local tmp listing member previous path base64_file base_json new_json api_path suppression_rc changes
   local branch sha headline attempt tier signature body resp rc oid created=0 default_branch pr_url pr_number pr_repo repo
-  local tool router_key_field name value external_bucket="" cursor_external_bucket="" need_zai=0 need_cursor=0
+  local tool router_key_field name value external_bucket="" cursor_external_bucket="" need_zai=0 need_cursor=0 patch_ready_only=${7:-0}
   local -a credential_names=() credential_values=()
   local -a members=()
   tmp=$(mktemp -d)
@@ -690,19 +690,13 @@ publish_fix_token() {
     value=${value%%/*}
     [ -z "$value" ] || credential_values+=("$value")
   fi
-  # ponytail: refuse all .github edits for now; the caller exception comes later.
+  # Keep non-workflow policy refusals distinct so a .github edit only becomes
+  # patch-ready when no other publish guard also applies.
   if jq -e --argjson max "$max_files" \
-    'any(.additions[].path, .deletions[].path; startswith(".github/")) or
-     any(.deletions[].path; test("(^|/)(tests?|__tests__|spec|t)/|_tests?\\.|_spec\\.|\\.test\\.|\\.spec\\.|(^|/)(test_[^/]*|tests|conftest)\\.py$")) or
+    'any(.deletions[].path; test("(^|/)(tests?|__tests__|spec|t)/|_tests?\\.|_spec\\.|\\.test\\.|\\.spec\\.|(^|/)(test_[^/]*|tests|conftest)\\.py$")) or
      (([.additions[].path, .deletions[].path] | length) > $max)' \
     "$changes" >/dev/null; then
-    if jq -e 'any(.additions[].path, .deletions[].path; startswith(".github/workflows/"))' \
-      "$changes" >/dev/null; then
-      echo "guard: workflow path" >"$rdir/reason"
-    elif jq -e 'any(.additions[].path, .deletions[].path; startswith(".github/"))' \
-      "$changes" >/dev/null; then
-      echo "guard: github path" >"$rdir/reason"
-    elif jq -e 'any(.deletions[].path; test("(^|/)(tests?|__tests__|spec|t)/|_tests?\\.|_spec\\.|\\.test\\.|\\.spec\\.|(^|/)(test_[^/]*|tests|conftest)\\.py$"))' \
+    if jq -e 'any(.deletions[].path; test("(^|/)(tests?|__tests__|spec|t)/|_tests?\\.|_spec\\.|\\.test\\.|\\.spec\\.|(^|/)(test_[^/]*|tests|conftest)\\.py$"))' \
       "$changes" >/dev/null; then
       echo "guard: test deletion" >"$rdir/reason"
     else
@@ -807,6 +801,22 @@ publish_fix_token() {
   credential_values=()
   if ! fix_gitleaks "$tmp/scan"; then
     echo "guard: gitleaks" >"$rdir/reason"
+    rm -rf "$tmp"
+    return 1
+  fi
+  if jq -e 'any(.additions[].path, .deletions[].path; startswith(".github/"))' \
+    "$changes" >/dev/null; then
+    if jq -e 'any(.additions[].path, .deletions[].path; startswith(".github/workflows/"))' \
+      "$changes" >/dev/null; then
+      echo "guard: workflow path" >"$rdir/reason"
+    else
+      echo "guard: github path" >"$rdir/reason"
+    fi
+    rm -rf "$tmp"
+    return 1
+  fi
+  if [ "$patch_ready_only" = 1 ]; then
+    echo "guard: patch-ready exit without .github path" >"$rdir/reason"
     rm -rf "$tmp"
     return 1
   fi
@@ -921,7 +931,7 @@ publish_fix_token() {
 # publish_fix <id> <run> <container> <service-token>: mint the write token
 # only after the container has exited, then revoke it on every path.
 publish_fix() {
-  local id=$1 run=$2 cid=$3 tok=$4 repo bucket mint gh reason
+  local id=$1 run=$2 cid=$3 tok=$4 repo bucket mint gh reason patch_ready_only=${5:-0}
   local rdir="$STATE_DIR/$1/runs/$2"
   local tmp request max_bytes="${AGENT_PUBLISH_MAX_BYTES:-8388608}" archive_size cp_rc rc=0
   repo=$(job_get "$id" .repo)
@@ -950,8 +960,9 @@ publish_fix() {
     return 1
   fi
   bucket=$(bao_req GET "$BUCKET" "$tok") || bucket=""
-  request=$(jq -cn --arg o "${repo%%/*}" --arg r "${repo#*/}" \
-    '{org_name: $o, repositories: $r, permissions: {contents: "write", pull_requests: "write"}}')
+  request=$(jq -cn --arg o "${repo%%/*}" --arg r "${repo#*/}" --argjson read_only "$patch_ready_only" \
+    '{org_name: $o, repositories: $r, permissions:
+      (if $read_only == 1 then {contents: "read"} else {contents: "write", pull_requests: "write"} end)}')
   reason=$(repo_write_guard "$repo" "$tok") || {
     echo "$reason" >"$rdir/reason"
     rm -rf "$tmp"
@@ -965,7 +976,7 @@ publish_fix() {
     rm -rf "$tmp"
     return 1
   fi
-  if publish_fix_token "$id" "$run" "$cid" "$gh" "$tmp/fix.tar" "$tok"; then rc=0; else rc=$?; fi
+  if publish_fix_token "$id" "$run" "$cid" "$gh" "$tmp/fix.tar" "$tok" "$patch_ready_only"; then rc=0; else rc=$?; fi
   gh_revoke "$gh"
   rm -rf "$tmp"
   return "$rc"
@@ -1016,6 +1027,82 @@ save_work() {
   jq -c --arg patch "$name" '. + {patch: $patch}' <<<"$counts" >"$rdir/changes.json"
 }
 
+# save_patch_ready_diff <id> <run> <container>: copy only the entrypoint's
+# leak-scanned unified diff into the result store. No GitHub API write occurs.
+save_patch_ready_diff() {
+  local id=$1 run=$2 cid=$3 rdir="$STATE_DIR/$1/runs/$2"
+  local max="${AGENT_PUBLISH_MAX_BYTES:-8388608}" tmp archive_size cp_rc=0 listing member patch_size path
+  local patch_count=0
+  tmp=$(mktemp -d)
+  if [[ ! $max =~ ^[0-9]+$ ]]; then
+    echo "invalid publisher limit" >"$rdir/reason"
+    rm -rf "$tmp"
+    return 1
+  fi
+  docker cp "$cid:/home/agent/work/.agent-fix" - 2>"$tmp/cp.err" | \
+    head -c "$((max + 1))" >"$tmp/fix.tar" || cp_rc=$?
+  archive_size=$(wc -c <"$tmp/fix.tar")
+  if [ "$archive_size" -gt "$max" ]; then
+    echo "guard: output exceeds ${max} bytes" >"$rdir/reason"
+    rm -rf "$tmp"
+    return 1
+  fi
+  if [ "$cp_rc" -ne 0 ]; then
+    echo "patch-ready diff could not be copied" >"$rdir/reason"
+    rm -rf "$tmp"
+    return 1
+  fi
+  listing=$(tar -tf "$tmp/fix.tar" 2>/dev/null) || {
+    echo "guard: invalid patch-ready archive" >"$rdir/reason"
+    rm -rf "$tmp"
+    return 1
+  }
+  member=""
+  while IFS= read -r path; do
+    case "$path" in
+      .agent-fix/ | ./.agent-fix/) ;;
+      .agent-fix/changes.json | ./.agent-fix/changes.json | \
+        .agent-fix/summary.txt | ./.agent-fix/summary.txt) ;;
+      .agent-fix/patch.diff | ./.agent-fix/patch.diff)
+        member=$path
+        patch_count=$((patch_count + 1))
+        ;;
+      *)
+        echo "guard: invalid patch-ready archive" >"$rdir/reason"
+        rm -rf "$tmp"
+        return 1
+        ;;
+    esac
+  done <<<"$listing"
+  if [ "$patch_count" -ne 1 ] || ! tar -xOf "$tmp/fix.tar" "$member" >"$rdir/patch.diff" 2>/dev/null; then
+    echo "guard: missing patch-ready diff" >"$rdir/reason"
+    rm -f "$rdir/patch.diff"
+    rm -rf "$tmp"
+    return 1
+  fi
+  patch_size=$(wc -c <"$rdir/patch.diff")
+  if [ "$patch_size" -eq 0 ] || [ "$patch_size" -gt "$max" ] ||
+    ! grep -q '^diff --git ' "$rdir/patch.diff"; then
+    echo "guard: invalid patch-ready diff" >"$rdir/reason"
+    rm -f "$rdir/patch.diff"
+    rm -rf "$tmp"
+    return 1
+  fi
+  chmod 600 "$rdir/patch.diff"
+  rm -rf "$tmp"
+}
+
+patch_ready_for_guard() {
+  local id=$1 run=$2 cid=$3 rdir="$STATE_DIR/$1/runs/$2" guard_reason
+  guard_reason=$(cat "$rdir/reason" 2>/dev/null || true)
+  case "$guard_reason" in
+    "guard: workflow path" | "guard: github path") ;;
+    *) return 1 ;;
+  esac
+  if ! save_patch_ready_diff "$id" "$run" "$cid"; then return 1; fi
+  echo "workflow paths need a trusted publisher" >"$rdir/reason"
+}
+
 # finalize <id> <run>: settle a run's terminal state once, remove its
 # container (the volume stays for `continue`), and post the result.
 redact_log_values() {
@@ -1045,10 +1132,22 @@ finalize() {
     state=cancelled
   elif [ -e "$rdir/timeout" ]; then
     state=timeout
+  elif [ "$mode" = fix ] && [ "$code" = 67 ]; then
+    if [ -n "$cid" ] && publish_fix "$id" "$run" "$cid" "$tok" 1; then
+      state=failed
+      echo "patch-ready exit without workflow path" >"$rdir/reason"
+    elif [ -n "$cid" ] && patch_ready_for_guard "$id" "$run" "$cid"; then
+      state='patch-ready'
+    else
+      state=failed
+      [ -f "$rdir/reason" ] || echo "patch-ready output failed validation" >"$rdir/reason"
+    fi
   elif [ "$code" = 0 ]; then
     if [ "$mode" = fix ]; then
       if [ -n "$cid" ] && publish_fix "$id" "$run" "$cid" "$tok"; then
         state=$(cat "$rdir/fix_state" 2>/dev/null || echo succeeded)
+      elif [ -n "$cid" ] && patch_ready_for_guard "$id" "$run" "$cid"; then
+        state='patch-ready'
       else
         state=failed
         [ -f "$rdir/reason" ] || echo "fix publish failed" >"$rdir/reason"
@@ -1079,7 +1178,12 @@ finalize() {
     if [ -n "$(job_get "$id" .repo)" ]; then save_work "$id" "$run"; fi
     docker rm -f "$cid" >/dev/null 2>&1 || true
   fi
-  write_result_tail "$rdir"
+  if [ "$state" = patch-ready ]; then
+    cp "$rdir/patch.diff" "$rdir/result.txt"
+    chmod 600 "$rdir/result.txt"
+  else
+    write_result_tail "$rdir"
+  fi
   rm -f "$rdir/redact-values"
   date +%s >"$rdir/ended"
   # One line per finished run, for log collection. No model output. Written

@@ -65,12 +65,14 @@ zcode-job live
 ```
 
 `start` and `continue` poll until the job ends and print one line:
-`DONE|<job-id>|<pr-url-or-no-pr>` or `FAIL|<job-id>|<reason>`. `ZCODE_JOB_WAIT`
+`DONE|<job-id>|<pr-url-or-no-pr>`, `PATCH_READY|<job-id>|no-pr`, or
+`FAIL|<job-id>|<reason>`. `ZCODE_JOB_WAIT`
 sets the wait in seconds (default 240, clamped to 1–290); a timeout prints
 `FAIL|<job-id>|timeout` and leaves the job running. `ZCODE_JOB_JSON=1` returns
 the immediate JSON response instead. Other commands print JSON. `result`
-requires a terminal job and includes the
-fixed six-line `job`, `tool`, `repo`, `state`, `pr`, and `duration` result.
+requires a terminal job and includes the fixed six-line `job`, `tool`, `repo`,
+`state`, `pr`, and `duration` result. A `patch-ready` result appends its reason
+and complete leak-scanned unified diff; `status` and `result` exit successfully.
 `live` returns the configured SSO URL; `repos` returns the approved subset.
 `start --tool` selects `zcode` (default), `opencode`, `opencode-local`,
 `opencode-zai`, `opencode-qwen`, `cursor-agent`, `qwen-code`, or `claude-router`. The dispatcher reports the
@@ -185,13 +187,18 @@ agent-dispatch check
   `CI-RESOLVER headline=<urlencoded> attempt=<1-9> tier=<t1|t2|t3>
   signature=<12 lowercase hex>` line; the remaining prompt is the task. The
   dispatcher publishes the validated change with an API-created commit. It
-  refuses workflow edits, test deletions, added suppression lines, and changes
-  over `AGENT_FIX_MAX_FILES`
+  refuses workflow and other `.github/` edits, test deletions, added suppression
+  lines, and changes over `AGENT_FIX_MAX_FILES`
   (default 20). If the branch did not exist, it creates it at the expected
   commit and opens a PR to the repository's default branch with no label. Tools
   other than `shell` open that PR as a draft; `shell` results open ready. Fix
   jobs run once and report the created commit
-  oid, or an empty `commit` field when there is no change.
+  oid, or an empty `commit` field when there is no change. A workflow or other
+  `.github/` edit that passes the remaining checks ends as `patch-ready`: the
+  complete unified diff is available in `zcode-job result` for a trusted caller
+  to review and publish. The entrypoint uses exit code 67 for a workflow-path
+  diff, which the dispatcher maps to this terminal state. It creates no GitHub
+  branch, commit, or pull request.
 - **`cancel`** kills the container. **`refresh`** settles runs whose waiter
   has gone and removes finished jobs older than `AGENT_DISPATCH_RETENTION`.
 - **`check`** logs in once and revokes the token. When the login fails, or a

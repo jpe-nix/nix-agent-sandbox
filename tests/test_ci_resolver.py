@@ -604,6 +604,19 @@ class ResolverTests(unittest.TestCase):
         self.assertIn("fix pushed: " + "c" * 40, check["output"]["summary"])
         self.assertEqual(json.loads((self.state / "published.json").read_text()), {"c" * 40: "t2"})
 
+    def test_patch_ready_job_escalates_for_trusted_publisher_review(self):
+        meta = {"tier": "t1", "signature": "0123456789ab", "signature_text": "failure", "classification": "novel"}
+        check = self.make_check(external_id="j-patch-ready", meta=meta)
+        self.status_reply = (0, {"state": "patch-ready", "reason": "workflow paths need a trusted publisher"})
+        with patch.object(self.resolver, "vikunja") as task:
+            self.resolver.process_group(self.group())
+        self.assertEqual(check["status"], "completed")
+        self.assertEqual(check["conclusion"], "action_required")
+        self.assertIn("zcode-job result j-patch-ready", check["output"]["summary"])
+        self.assertEqual(self.gh.checks[(REPO, SHA)], [check])
+        self.assertEqual([args[0] for args in self.dispatched], ["status"])
+        task.assert_called_once()
+
     def test_orphaned_workflow_completes_neutral_before_workbook_matching(self):
         self.gh.workflows_missing.add("7")
         group = self.group(jobs=[self.failed_job(ci_log_text="compiler failure")])
