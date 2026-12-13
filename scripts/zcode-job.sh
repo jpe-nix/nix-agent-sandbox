@@ -140,7 +140,7 @@ request() {
   jq -e --arg id "$id" '(.job | type == "string" and test("^j-[0-9a-f]{16}$")) and
     ($id == "" or .job == $id) and (.tool | type == "string") and
     (.repo | type == "string") and
-    (.state | IN("starting", "running", "cancelling", "succeeded", "failed", "cancelled", "timeout")) and
+    (.state | IN("starting", "running", "cancelling", "succeeded", "patch-ready", "failed", "cancelled", "timeout")) and
     (.output == null or (.output | type == "string")) and
     (.reason == null or (.reason | type == "string")) and
     (.duration | type == "number" and . >= 0 and floor == .) and
@@ -213,14 +213,14 @@ case "$verb" in
     fi
     if [ "$verb" = cancel ]; then request "cancel $id"; fi
     if [ "$verb" = result ]; then
-      jq -e '.state | IN("succeeded", "failed", "cancelled", "timeout")' \
+      jq -e '.state | IN("succeeded", "patch-ready", "failed", "cancelled", "timeout")' \
         <<<"$response" >/dev/null || fail "Job has no terminal result" 1
       response=$(jq -c '. + {result: (["job: " + .job, "tool: " + .tool,
         "repo: " + .repo, "state: " + .state,
         "pr: " + (if .pr == "" then "none" else .pr end),
         "duration: " + (.duration | tostring) + "s",
         "output:\n" + (.output // "") +
-          (if .state == "failed" then
+          (if .state == "failed" or .state == "patch-ready" then
             (if (.output // "") == "" or ((.output // "") | endswith("\n"))
              then "" else "\n" end) + "reason: " + (.reason // "")
           else "" end)] | join("\n"))}' <<<"$response")
@@ -262,6 +262,9 @@ if { [ "$verb" = start ] || [ "$verb" = continue ]; } && [ "${ZCODE_JOB_JSON:-0}
       succeeded)
         pr=$(jq -r '.pr' <<<"$response")
         printf 'DONE|%s|%s\n' "$id" "${pr:-no-pr}"
+        exit 0 ;;
+      patch-ready)
+        printf 'PATCH_READY|%s|no-pr\n' "$id"
         exit 0 ;;
       failed | cancelled | timeout)
         reason=$(jq -r '.reason // empty' <<<"$response")

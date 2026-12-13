@@ -454,8 +454,9 @@ fi
 # $4 names a file of NUL-separated paths, passed as a pathspec after -- so
 # that only those paths are compared. Nothing here touches the network.
 collect_changes() {
-  local from=$1 out=$2 target=$3 paths_file=${4-} meta path old new kind
+  local from=$1 out=$2 target=$3 paths_file=${4-} allow_workflow=${5:-0} meta path old new kind workflow_refused=0
   local -a range=() paths=()
+  COLLECT_CHANGES_WORKFLOW=0
   if [ "${target}" = cached ]; then
     range=(-z --raw --no-renames --cached "${from}")
   else
@@ -477,7 +478,11 @@ collect_changes() {
     case "${path}" in
       .github/workflows/*)
         echo "agent-entrypoint: ${path} is a workflow file; the sandbox token has no workflows permission, so nothing was published." >&2
-        return 1
+        if [ "${allow_workflow}" = 1 ]; then
+          workflow_refused=1
+        else
+          return 1
+        fi
         ;;
     esac
     case "${old}:${new}" in
@@ -516,6 +521,9 @@ collect_changes() {
     fi >>"${out}"
   done < <(git diff "${range[@]}")
   rm -f "${out}.b64"
+  if [ "${workflow_refused}" = 1 ]; then
+    COLLECT_CHANGES_WORKFLOW=1
+  fi
 }
 
 make_fix_outputs() {
@@ -535,7 +543,7 @@ make_fix_outputs() {
     subject=$(git log -1 --format=%s)
     subject=${subject:0:100}
   fi
-  if ! collect_changes "${AGENT_EXPECTED_SHA}" "${tmp}/changes" cached; then
+  if ! collect_changes "${AGENT_EXPECTED_SHA}" "${tmp}/changes" cached "" 1; then
     rm -rf "${tmp}"
     return 1
   fi
@@ -577,6 +585,11 @@ make_fix_outputs() {
   git diff --binary --cached "${AGENT_EXPECTED_SHA}" >"${outdir}/patch.diff"
   if [ -n "${subject}" ]; then printf '%s\n' "${subject}" >"${outdir}/summary.txt"; else : >"${outdir}/summary.txt"; fi
   rm -rf "${tmp}"
+  if [ "${status}" -eq 0 ] && [ "${COLLECT_CHANGES_WORKFLOW:-0}" = 1 ]; then
+    # Exit 67 tells the dispatcher to validate and return this leak-scanned
+    # diff to a trusted publisher without publishing it from the job.
+    return 67
+  fi
 }
 
 # --- Run -------------------------------------------------------------------

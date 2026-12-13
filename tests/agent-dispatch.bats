@@ -195,7 +195,7 @@ set_fix_outputs() {
   export STUB_FIX_DIR="$STUB_DIR/fix/.agent-fix"
   mkdir -p "$STUB_FIX_DIR"
   printf '%s\n' "$1" >"$STUB_FIX_DIR/changes.json"
-  : >"$STUB_FIX_DIR/patch.diff"
+  printf '%s' "${2-}" >"$STUB_FIX_DIR/patch.diff"
   : >"$STUB_FIX_DIR/summary.txt"
 }
 fix_dispatch() {
@@ -1935,6 +1935,56 @@ SH
   [ ! -e "$STUB_DIR/graphql.json" ]
 }
 
+@test "workflow-only fix returns its complete diff with the patch-ready exit after gitleaks" {
+  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
+  local home tools expected
+  fix_entry_fixture workflow-patch 0 ci/fix
+  expected=$ENTRY_EXPECTED_SHA
+  bash_stub "$tools/zcode" <<'SH'
+mkdir -p .github/workflows
+printf 'name: check\non: push\n' >.github/workflows/x.yml
+SH
+  run_fix_entrypoint
+  [ "$status" -eq 67 ]
+  [ -s "$home/work/.agent-fix/changes.json" ]
+  grep -Fq 'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml' "$home/work/.agent-fix/patch.diff"
+  grep -Fq '+name: check' "$home/work/.agent-fix/patch.diff"
+  grep -Fq '+on: push' "$home/work/.agent-fix/patch.diff"
+  grep -qx -- "--log-opts=$expected..HEAD" "$STUB_DIR/gitleaks-argv"
+  [ ! -e "$STUB_DIR/graphql.json" ]
+}
+
+@test "a failed workflow fix preserves the tool failure instead of returning patch-ready" {
+  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
+  local home tools
+  fix_entry_fixture failed-workflow-patch 0 ci/fix
+  bash_stub "$tools/zcode" <<'SH'
+mkdir -p .github/workflows
+printf 'name: check\non: push\n' >.github/workflows/x.yml
+exit 37
+SH
+  run_fix_entrypoint
+  [ "$status" -eq 37 ]
+  grep -Fq 'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml' "$home/work/.agent-fix/patch.diff"
+  [ ! -e "$STUB_DIR/graphql.json" ]
+}
+
+@test "mixed workflow and ordinary changes are both present in the patch-ready diff" {
+  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
+  local home tools
+  fix_entry_fixture workflow-mixed 0 ci/fix
+  bash_stub "$tools/zcode" <<'SH'
+mkdir -p .github/workflows
+printf 'name: check\non: push\n' >.github/workflows/x.yml
+printf 'ordinary change\n' >src-change.txt
+SH
+  run_fix_entrypoint
+  [ "$status" -eq 67 ]
+  grep -Fq 'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml' "$home/work/.agent-fix/patch.diff"
+  grep -Fq 'diff --git a/src-change.txt b/src-change.txt' "$home/work/.agent-fix/patch.diff"
+  grep -Fq '+ordinary change' "$home/work/.agent-fix/patch.diff"
+}
+
 @test "the shell tool runs the task text as a command in fix mode only" {
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home tools origin
@@ -2562,6 +2612,7 @@ SH
   run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
+  [ "$(jq -r .state <<<"$output")" = succeeded ]
   graphql=$(http_rec 'POST https://api.github.com/graphql')
   jq -e --arg sha "$FIX_SHA" '.variables.input.expectedHeadOid == $sha and
     .variables.input.message.headline == "fix: repair test" and
@@ -2825,24 +2876,85 @@ SH
   [ "$(grep -c 'POST https://api.github.com/repos/dryvist/nix-ai/git/refs' "$STUB_DIR/calls.log" || true)" -eq 0 ]
 }
 
-@test "fix refuses every .github path and distinguishes workflows" {
-  local prompt json reason
+@test "workflow-only fix ends patch-ready with its diff in the result and nothing published" {
+  local prompt changes patch id status_json
   prompt=$(fix_prompt "repair this failure")
+  changes=$(fix_add_json .github/workflows/x.yml 'name: check')
+  patch=$'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml\nnew file mode 100644\n--- /dev/null\n+++ b/.github/workflows/x.yml\n@@ -0,0 +1 @@\n+name: check\n'
+  set_fix_outputs "$changes" "$patch"
+  export STUB_EXIT=67 STUB_CONTENTS_404=1
+  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .state <<<"$output")" = patch-ready ]
+  [ "$(jq -r .reason <<<"$output")" = 'workflow paths need a trusted publisher' ]
+  [ "$(jq -r .commit <<<"$output")" = "" ]
+  [ "$(jq -r .output <<<"$output")" = "${patch%$'\n'}" ]
+  id=$(jq -r .job <<<"$output")
+  status_json=$(dispatch status "$id")
+  [ "$(jq -r .state <<<"$status_json")" = patch-ready ]
+  [ "$(jq -r .output <<<"$status_json")" = "${patch%$'\n'}" ]
+  [ "$(grep -c 'POST https://api.github.com/graphql' "$STUB_DIR/calls.log" || true)" -eq 0 ]
+  [ "$(grep -c 'POST https://api.github.com/repos/dryvist/nix-ai/git/refs' "$STUB_DIR/calls.log" || true)" -eq 0 ]
+  [ "$(grep -c 'POST https://api.github.com/repos/dryvist/nix-ai/pulls' "$STUB_DIR/calls.log" || true)" -eq 0 ]
+  no_write_mint_requested
+}
+
+@test "mixed workflow and ordinary fix returns the full diff without publishing" {
+  local prompt workflow ordinary changes patch
+  prompt=$(fix_prompt "repair this failure")
+  workflow=$(fix_add_json .github/workflows/x.yml 'name: check')
+  ordinary=$(fix_add_json src/change.txt 'ordinary change')
+  changes=$(jq -s '{additions: [.[].additions[]], deletions: []}' <<<"$workflow"$'\n'"$ordinary")
+  patch=$'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml\nnew file mode 100644\n--- /dev/null\n+++ b/.github/workflows/x.yml\n@@ -0,0 +1 @@\n+name: check\ndiff --git a/src/change.txt b/src/change.txt\nnew file mode 100644\n--- /dev/null\n+++ b/src/change.txt\n@@ -0,0 +1 @@\n+ordinary change\n'
+  set_fix_outputs "$changes" "$patch"
+  export STUB_EXIT=67 STUB_CONTENTS_404=1
+  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .state <<<"$output")" = patch-ready ]
+  [ "$(jq -r .reason <<<"$output")" = 'workflow paths need a trusted publisher' ]
+  [ "$(jq -r .output <<<"$output")" = "${patch%$'\n'}" ]
+  [[ $(jq -r .output <<<"$output") == *'ordinary change'* ]]
+  [ "$(grep -c 'POST https://api.github.com/graphql' "$STUB_DIR/calls.log" || true)" -eq 0 ]
+  [ "$(grep -c 'POST https://api.github.com/repos/dryvist/nix-ai/git/refs' "$STUB_DIR/calls.log" || true)" -eq 0 ]
+  [ "$(grep -c 'POST https://api.github.com/repos/dryvist/nix-ai/pulls' "$STUB_DIR/calls.log" || true)" -eq 0 ]
+}
+
+@test "workflow changes stay failed when another fix guard also applies" {
+  local prompt workflow test_delete changes patch
+  prompt=$(fix_prompt "repair this failure")
+  workflow=$(fix_add_json .github/workflows/x.yml 'name: check')
+  test_delete=$(fix_delete_json tests/test_guard.py)
+  changes=$(jq -s '{additions: [.[].additions[]], deletions: [.[].deletions[]]}' \
+    <<<"$workflow"$'\n'"$test_delete")
+  patch=$'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml\nnew file mode 100644\n--- /dev/null\n+++ b/.github/workflows/x.yml\n@@ -0,0 +1 @@\n+name: check\ndiff --git a/tests/test_guard.py b/tests/test_guard.py\ndeleted file mode 100644\n--- a/tests/test_guard.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-test\n'
+  set_fix_outputs "$changes" "$patch"
+  export STUB_CONTENTS_404=1
+  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = 'guard: test deletion' ]
+  [ "$(jq -r .output <<<"$output")" != "$patch" ]
+  [ "$(grep -c 'POST https://api.github.com/graphql' "$STUB_DIR/calls.log" || true)" -eq 0 ]
+}
+
+@test "dispatcher .github guard returns a leak-scanned patch-ready diff" {
+  local prompt json patch
+  prompt=$(fix_prompt "repair this failure")
+  patch=$'diff --git a/.github/CODEOWNERS b/.github/CODEOWNERS\nnew file mode 100644\n--- /dev/null\n+++ b/.github/CODEOWNERS\n@@ -0,0 +1 @@\n+example\n'
   for json in \
     "$(fix_add_json .github/CODEOWNERS 'example')" \
     "$(fix_delete_json .github/PULL_REQUEST_TEMPLATE.md)" \
     "$(fix_delete_json .github/workflows/check.yml)"; do
-    set_fix_outputs "$json"
+    set_fix_outputs "$json" "$patch"
     export STUB_CONTENTS_404=1
     run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
     [ "$status" -eq 0 ]
-    reason=$(jq -r .reason <<<"$output")
-    case "$json" in
-      *workflows*) [ "$reason" = 'guard: workflow path' ] ;;
-      *) [ "$reason" = 'guard: github path' ] ;;
-    esac
+    [ "$(jq -r .state <<<"$output")" = patch-ready ]
+    [ "$(jq -r .reason <<<"$output")" = 'workflow paths need a trusted publisher' ]
+    [ "$(jq -r .output <<<"$output")" = "${patch%$'\n'}" ]
     [ "$(grep -c 'POST https://api.github.com/graphql' "$STUB_DIR/calls.log" || true)" -eq 0 ]
     [ "$(grep -c 'POST https://api.github.com/repos/dryvist/nix-ai/git/refs' "$STUB_DIR/calls.log" || true)" -eq 0 ]
+    [ "$(grep -c 'POST https://api.github.com/repos/dryvist/nix-ai/pulls' "$STUB_DIR/calls.log" || true)" -eq 0 ]
     rm -rf "$STUB_DIR/fix"
   done
 }

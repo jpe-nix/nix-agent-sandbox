@@ -730,6 +730,11 @@ class Resolver:
         if state == "head moved" or result.get("head_moved") or reason.startswith(("head moved", "exit 66")):
             self.complete_neutral(group, check, "abandoned: branch moved", meta)
             return
+        if state == "patch-ready":
+            classification = {"class": meta.get("classification", "novel"), "signature": meta.get("signature"), "signature_text": meta.get("signature_text"), "entry_id": meta.get("entry_id")}
+            review = "Fix job %s needs trusted publisher review; retrieve its leak-scanned diff with `zcode-job result %s`." % (job_id, job_id)
+            self.escalate(group, check, meta, review, classification)
+            return
         if state in ("succeeded", "success", "completed", "failed", "failure", "timeout", "timed_out", "no-change", "cancelled"):
             if meta.get("tier") not in ("t1", "t2", "t3", "t4"):
                 self.complete_neutral(group, check, reason, meta)

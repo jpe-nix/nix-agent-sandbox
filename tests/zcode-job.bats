@@ -186,6 +186,21 @@ sanitized_git_env=$'GIT_TERMINAL_PROMPT=0\nGIT_ASKPASS=/bin/false\nGIT_CONFIG_GL
   jq -e '.error == "Job has no terminal result"' <<<"$output"
 }
 
+@test "status and result accept patch-ready and expose its diff successfully" {
+  local patch
+  patch=$'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml\nnew file mode 100644\n--- /dev/null\n+++ b/.github/workflows/x.yml\n@@ -0,0 +1 @@\n+name: check\n'
+  jq --arg patch "$patch" '.state = "patch-ready" |
+    .reason = "workflow paths need a trusted publisher" | .output = $patch' \
+    "$STUB_DIR/response.json" >"$STUB_DIR/next.json"
+  mv "$STUB_DIR/next.json" "$STUB_DIR/response.json"
+  run client status "$JOB"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.state' <<<"$output")" = patch-ready ]
+  run client result "$JOB"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.result' <<<"$output")" = "$(printf 'job: %s\ntool: zcode\nrepo: dryvist/example\nstate: patch-ready\npr: https://github.com/dryvist/example/pull/4\nduration: 23s\noutput:\n%s\nreason: workflow paths need a trusted publisher' "$JOB" "${patch%$'\n'}")" ]
+}
+
 @test "successful result appends the dispatcher output tail" {
   jq '.output = "review complete\nsecond useful line\n"' "$STUB_DIR/response.json" >"$STUB_DIR/next.json"
   mv "$STUB_DIR/next.json" "$STUB_DIR/response.json"
