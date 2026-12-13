@@ -960,8 +960,9 @@ publish_fix() {
     return 1
   fi
   bucket=$(bao_req GET "$BUCKET" "$tok") || bucket=""
-  request=$(jq -cn --arg o "${repo%%/*}" --arg r "${repo#*/}" \
-    '{org_name: $o, repositories: $r, permissions: {contents: "write", pull_requests: "write"}}')
+  request=$(jq -cn --arg o "${repo%%/*}" --arg r "${repo#*/}" --argjson read_only "$patch_ready_only" \
+    '{org_name: $o, repositories: $r, permissions:
+      (if $read_only == 1 then {contents: "read"} else {contents: "write", pull_requests: "write"} end)}')
   reason=$(repo_write_guard "$repo" "$tok") || {
     echo "$reason" >"$rdir/reason"
     rm -rf "$tmp"

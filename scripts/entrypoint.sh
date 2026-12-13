@@ -585,7 +585,7 @@ make_fix_outputs() {
   git diff --binary --cached "${AGENT_EXPECTED_SHA}" >"${outdir}/patch.diff"
   if [ -n "${subject}" ]; then printf '%s\n' "${subject}" >"${outdir}/summary.txt"; else : >"${outdir}/summary.txt"; fi
   rm -rf "${tmp}"
-  if [ "${COLLECT_CHANGES_WORKFLOW:-0}" = 1 ]; then
+  if [ "${status}" -eq 0 ] && [ "${COLLECT_CHANGES_WORKFLOW:-0}" = 1 ]; then
     # Exit 67 tells the dispatcher to validate and return this leak-scanned
     # diff to a trusted publisher without publishing it from the job.
     return 67

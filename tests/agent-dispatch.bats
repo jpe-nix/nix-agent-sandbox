@@ -1954,6 +1954,21 @@ SH
   [ ! -e "$STUB_DIR/graphql.json" ]
 }
 
+@test "a failed workflow fix preserves the tool failure instead of returning patch-ready" {
+  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
+  local home tools
+  fix_entry_fixture failed-workflow-patch 0 ci/fix
+  bash_stub "$tools/zcode" <<'SH'
+mkdir -p .github/workflows
+printf 'name: check\non: push\n' >.github/workflows/x.yml
+exit 37
+SH
+  run_fix_entrypoint
+  [ "$status" -eq 37 ]
+  grep -Fq 'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml' "$home/work/.agent-fix/patch.diff"
+  [ ! -e "$STUB_DIR/graphql.json" ]
+}
+
 @test "mixed workflow and ordinary changes are both present in the patch-ready diff" {
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home tools
@@ -2873,14 +2888,15 @@ SH
   [ "$(jq -r .state <<<"$output")" = patch-ready ]
   [ "$(jq -r .reason <<<"$output")" = 'workflow paths need a trusted publisher' ]
   [ "$(jq -r .commit <<<"$output")" = "" ]
-  [ "$(jq -r .output <<<"$output")" = "$patch" ]
+  [ "$(jq -r .output <<<"$output")" = "${patch%$'\n'}" ]
   id=$(jq -r .job <<<"$output")
   status_json=$(dispatch status "$id")
   [ "$(jq -r .state <<<"$status_json")" = patch-ready ]
-  [ "$(jq -r .output <<<"$status_json")" = "$patch" ]
+  [ "$(jq -r .output <<<"$status_json")" = "${patch%$'\n'}" ]
   [ "$(grep -c 'POST https://api.github.com/graphql' "$STUB_DIR/calls.log" || true)" -eq 0 ]
   [ "$(grep -c 'POST https://api.github.com/repos/dryvist/nix-ai/git/refs' "$STUB_DIR/calls.log" || true)" -eq 0 ]
   [ "$(grep -c 'POST https://api.github.com/repos/dryvist/nix-ai/pulls' "$STUB_DIR/calls.log" || true)" -eq 0 ]
+  no_write_mint_requested
 }
 
 @test "mixed workflow and ordinary fix returns the full diff without publishing" {
@@ -2896,7 +2912,7 @@ SH
   [ "$status" -eq 0 ]
   [ "$(jq -r .state <<<"$output")" = patch-ready ]
   [ "$(jq -r .reason <<<"$output")" = 'workflow paths need a trusted publisher' ]
-  [ "$(jq -r .output <<<"$output")" = "$patch" ]
+  [ "$(jq -r .output <<<"$output")" = "${patch%$'\n'}" ]
   [[ $(jq -r .output <<<"$output") == *'ordinary change'* ]]
   [ "$(grep -c 'POST https://api.github.com/graphql' "$STUB_DIR/calls.log" || true)" -eq 0 ]
   [ "$(grep -c 'POST https://api.github.com/repos/dryvist/nix-ai/git/refs' "$STUB_DIR/calls.log" || true)" -eq 0 ]
@@ -2935,7 +2951,7 @@ SH
     [ "$status" -eq 0 ]
     [ "$(jq -r .state <<<"$output")" = patch-ready ]
     [ "$(jq -r .reason <<<"$output")" = 'workflow paths need a trusted publisher' ]
-    [ "$(jq -r .output <<<"$output")" = "$patch" ]
+    [ "$(jq -r .output <<<"$output")" = "${patch%$'\n'}" ]
     [ "$(grep -c 'POST https://api.github.com/graphql' "$STUB_DIR/calls.log" || true)" -eq 0 ]
     [ "$(grep -c 'POST https://api.github.com/repos/dryvist/nix-ai/git/refs' "$STUB_DIR/calls.log" || true)" -eq 0 ]
     [ "$(grep -c 'POST https://api.github.com/repos/dryvist/nix-ai/pulls' "$STUB_DIR/calls.log" || true)" -eq 0 ]
