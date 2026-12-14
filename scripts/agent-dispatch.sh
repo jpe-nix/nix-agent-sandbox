@@ -1714,7 +1714,8 @@ job_loop() {
           else
             fallback_not_started "$id" "$next" "$tok" "fallback run directory could not be created"
           fi
-          run=$(latest_run "$id")
+          # The run fallback_not_started settled, so a continue sent meanwhile stays newer.
+          if [ -d "$STATE_DIR/$id/runs/$next" ]; then run=$next; fi
         else
           fallback_not_started "$id" "$run" "$tok" "fallback eligibility was lost before start"
         fi
