@@ -732,7 +732,7 @@ class Resolver:
             return
         if state == "patch-ready":
             classification = {"class": meta.get("classification", "novel"), "signature": meta.get("signature"), "signature_text": meta.get("signature_text"), "entry_id": meta.get("entry_id")}
-            review = "Fix job %s needs trusted publisher review; retrieve its leak-scanned diff with `zcode-job result %s`." % (job_id, job_id)
+            review = "Fix job %s needs trusted publisher review; retrieve its leak-scanned diff with `untrusted-job result %s`." % (job_id, job_id)
             self.escalate(group, check, meta, review, classification)
             return
         if state in ("succeeded", "success", "completed", "failed", "failure", "timeout", "timed_out", "no-change", "cancelled"):

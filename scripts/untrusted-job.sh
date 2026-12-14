@@ -2,23 +2,27 @@
 export LC_ALL=C
 # Set before any use, so an inherited environment value cannot mark a job as submitted.
 submitted=0
+json_mode=${UNTRUSTED_JOB_JSON:-${ZCODE_JOB_JSON:-0}}
+wait_default=${UNTRUSTED_JOB_WAIT:-${ZCODE_JOB_WAIT:-240}}
+fallback_tool_default=${UNTRUSTED_JOB_FALLBACK_TOOL-${ZCODE_JOB_FALLBACK_TOOL-qwen-code}}
+ssh_bin=${UNTRUSTED_JOB_SSH:-${ZCODE_JOB_SSH:-}}
 
 if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
   printf '%s\n' \
-    'Usage: zcode-job start [--tool <tool>] <owner/repo> <prompt>' \
-    '       zcode-job continue <job-id> <message>' \
-    '       zcode-job status|result|cancel <job-id>' \
-    '       zcode-job result <job-id> --output FILE  (also writes the output text to FILE)' \
-    '       zcode-job live|repos' \
-    'start and continue wait up to ZCODE_JOB_WAIT seconds (default 240, range 1..290).' \
-    'Set ZCODE_JOB_JSON=1 for the original immediate JSON response.' \
-    'A rate-limited zcode job (exit 76) retries once with ZCODE_JOB_FALLBACK_TOOL (default qwen-code; empty disables).' \
+    'Usage: untrusted-job start [--tool <tool>] <owner/repo> <prompt>' \
+    '       untrusted-job continue <job-id> <message>' \
+    '       untrusted-job status|result|cancel <job-id>' \
+    '       untrusted-job result <job-id> --output FILE  (also writes the output text to FILE)' \
+    '       untrusted-job live|repos' \
+    'start and continue wait up to UNTRUSTED_JOB_WAIT seconds (default 240, range 1..290).' \
+    'Set UNTRUSTED_JOB_JSON=1 for the original immediate JSON response.' \
+    'A rate-limited zcode job (exit 76) retries once with UNTRUSTED_JOB_FALLBACK_TOOL (default qwen-code; empty disables).' \
     'tools: zcode (default), opencode, opencode-local, opencode-zai, opencode-qwen, cursor-agent, qwen-code, claude-router'
   exit 0
 fi
 
 fail() {
-  if [ "${submitted:-0}" = 1 ] && [ "${ZCODE_JOB_JSON:-0}" != 1 ] && [ -n "${id:-}" ]; then
+  if [ "${submitted:-0}" = 1 ] && [ "$json_mode" != 1 ] && [ -n "${id:-}" ]; then
     printf 'FAIL|%s|%s\n' "$id" "$(printf '%s' "$1" | tr -d '\r\n')"
     exit 1
   fi
@@ -79,12 +83,22 @@ require_public_repo() {
   [ "$rc" -eq 0 ] || fail "repository is not verifiably public: $1"
 }
 
-config_path="${ZCODE_JOB_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/zcode-job/config.json}"
+config_path=${UNTRUSTED_JOB_CONFIG:-${ZCODE_JOB_CONFIG:-}}
+if [ -z "$config_path" ]; then
+  config_root=${XDG_CONFIG_HOME:-$HOME/.config}
+  new_config_path="$config_root/untrusted-job/config.json"
+  old_config_path="$config_root/zcode-job/config.json"
+  if [ -e "$new_config_path" ] || [ ! -e "$old_config_path" ]; then
+    config_path=$new_config_path
+  else
+    config_path=$old_config_path
+  fi
+fi
 config=$(jq -ces 'select(length == 1) | .[0] | select(type == "object" and
   (.sshHost | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]*$")) and
   (.allowedRepos | type == "array" and length > 0 and all(.[]; type == "string")) and
   (.liveUrl | type == "string" and test("^https://[^\\s]+$")))' \
-  "$config_path" 2>/dev/null) || fail "Missing or invalid ZCode client configuration"
+  "$config_path" 2>/dev/null) || fail "Missing or invalid untrusted-job configuration"
 while IFS= read -r repo; do
   valid_allowed_repo "$repo" || fail "Invalid approved repository list"
 done < <(jq -r '.allowedRepos[]' <<<"$config")
@@ -98,7 +112,7 @@ request() {
   local rc returned_tool stderr_file matched line reason request_verb
   request_verb=${1%% *}
   stderr_file=$(mktemp)
-  if response=$(timeout "${request_timeout:-300}" "$ZCODE_JOB_SSH" -T -n -o BatchMode=yes -o ConnectTimeout=10 \
+  if response=$(timeout "${request_timeout:-300}" "$ssh_bin" -T -n -o BatchMode=yes -o ConnectTimeout=10 \
       -o ServerAliveInterval=15 -o ServerAliveCountMax=2 \
       -o ForwardAgent=no -o ClearAllForwardings=yes -o PermitLocalCommand=no \
       -o RemoteCommand=none -o 'SendEnv=-*' -- "$host" "$1" 2>"$stderr_file"); then
@@ -124,7 +138,7 @@ request() {
       rm -f "$stderr_file"
       reason=${matched#agent-dispatch:}
       reason=${reason# }
-      if [ "${ZCODE_JOB_JSON:-0}" != 1 ]; then
+      if [ "$json_mode" != 1 ]; then
         printf '%s\n' "$matched" >&2
         if [ "${submitted:-0}" = 1 ] && [ -n "${id:-}" ]; then
           printf 'FAIL|%s|%s\n' "$id" "$(printf '%s' "${reason:0:300}" | tr -d '\r\n')"
@@ -169,7 +183,7 @@ request() {
   response=$(jq -c '{job, tool, repo, state, pr, duration, runs, reason,
     fallback_from: (.fallback_from // null), output: (.output // "")}' <<<"$response")
   if [ "$rc" -ne 0 ]; then
-    if [ "${ZCODE_JOB_JSON:-0}" != 1 ] && { [ "$verb" = start ] || [ "$verb" = continue ]; }; then
+    if [ "$json_mode" != 1 ] && { [ "$verb" = start ] || [ "$verb" = continue ]; }; then
       id=$(jq -r '.job' <<<"$response")
       submitted=1
       fail "$(jq -r '.reason // "request failed"' <<<"$response")" 1
@@ -183,15 +197,15 @@ case "$verb" in
   start)
     requested_tool=zcode
     if [ "${1:-}" = --tool ]; then
-      [ $# -ge 2 ] || fail "usage: zcode-job start [--tool <tool>] <owner/repo> <prompt>"
+      [ $# -ge 2 ] || fail "usage: untrusted-job start [--tool <tool>] <owner/repo> <prompt>"
       requested_tool=$2
       shift 2
     fi
-    [ $# -eq 2 ] || fail "usage: zcode-job start [--tool <tool>] <owner/repo> <prompt>"
+    [ $# -eq 2 ] || fail "usage: untrusted-job start [--tool <tool>] <owner/repo> <prompt>"
     tool_allowed "$requested_tool" || fail "Unsupported tool"
-    fallback_tool=${ZCODE_JOB_FALLBACK_TOOL-qwen-code}
-    [ -z "$fallback_tool" ] || tool_allowed "$fallback_tool" || fail "Unsupported ZCODE_JOB_FALLBACK_TOOL"
-    allowed_repo "$1" || fail "Repository is not approved for ZCode"
+    fallback_tool=$fallback_tool_default
+    [ -z "$fallback_tool" ] || tool_allowed "$fallback_tool" || fail "Unsupported UNTRUSTED_JOB_FALLBACK_TOOL"
+    allowed_repo "$1" || fail "Repository is not approved for untrusted jobs"
     valid_text "$2" || fail "Invalid prompt"
     requested_repo="$1"
     start_prompt="$2"
@@ -201,15 +215,15 @@ case "$verb" in
     ;;
   continue | status | result | cancel)
     if [ "$verb" = continue ]; then
-      [ $# -eq 2 ] || fail "usage: zcode-job continue <job-id> <message>"
+      [ $# -eq 2 ] || fail "usage: untrusted-job continue <job-id> <message>"
       valid_text "$2" || fail "Invalid continuation message"
       untrusted_gate
     elif [ "$verb" = result ] && [ $# -eq 3 ] && [ "$2" = --output ]; then
       output_path=$3
-      [ -n "$output_path" ] || fail "usage: zcode-job result <job-id> [--output FILE]"
+      [ -n "$output_path" ] || fail "usage: untrusted-job result <job-id> [--output FILE]"
       set -- "$1"
     else
-      [ $# -eq 1 ] || fail "usage: zcode-job $verb <job-id>"
+      [ $# -eq 1 ] || fail "usage: untrusted-job $verb <job-id>"
     fi
     id="$1"
     [[ $id =~ ^j-[0-9a-f]{16}$ ]] || fail "Invalid job id"
@@ -240,22 +254,22 @@ case "$verb" in
     fi
     ;;
   live)
-    [ $# -eq 0 ] || fail "usage: zcode-job live"
+    [ $# -eq 0 ] || fail "usage: untrusted-job live"
     jq -c '{url: .liveUrl, surface: "zcode-web-server"}' <<<"$config"
     exit 0
     ;;
   repos)
-    [ $# -eq 0 ] || fail "usage: zcode-job repos"
+    [ $# -eq 0 ] || fail "usage: untrusted-job repos"
     jq -c '{repos: .allowedRepos}' <<<"$config"
     exit 0
     ;;
-  *) fail "usage: zcode-job start|continue|status|result|cancel|live|repos" ;;
+  *) fail "usage: untrusted-job start|continue|status|result|cancel|live|repos" ;;
 esac
-if { [ "$verb" = start ] || [ "$verb" = continue ]; } && [ "${ZCODE_JOB_JSON:-0}" != 1 ]; then
+if { [ "$verb" = start ] || [ "$verb" = continue ]; } && [ "$json_mode" != 1 ]; then
   id=$(jq -r '.job' <<<"$response")
   submitted=1
   fallback_done=0
-  wait_seconds=${ZCODE_JOB_WAIT:-240}
+  wait_seconds=$wait_default
   [[ $wait_seconds =~ ^[0-9]{1,6}$ ]] || wait_seconds=240
   wait_seconds=$((10#$wait_seconds))
   # Each SSH call stays under the dispatcher's 300-second limit.
@@ -293,7 +307,7 @@ if { [ "$verb" = start ] || [ "$verb" = continue ]; } && [ "${ZCODE_JOB_JSON:-0}
           id=""
           request "start $requested_tool $requested_repo $start_prompt"
           id=$(jq -r '.job' <<<"$response")
-          printf 'zcode-job: zcode rate-limited (exit 76) on %s; retrying with %s as %s\n' \
+          printf 'untrusted-job: zcode rate-limited (exit 76) on %s; retrying with %s as %s\n' \
             "$old_id" "$requested_tool" "$id" >&2
         else
           fail "${reason:-$state}" 1

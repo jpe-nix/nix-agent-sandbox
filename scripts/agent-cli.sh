@@ -264,7 +264,7 @@ case "$cmd" in
           shift 2
           ;;
         --repo)
-          echo "agent: local --repo runs are retired; start the job through the dispatcher: zcode-job start <owner/repo> <prompt>" >&2
+          echo "agent: local --repo runs are retired; start the job through the dispatcher: untrusted-job start <owner/repo> <prompt>" >&2
           exit 64
           ;;
         --host)
@@ -383,7 +383,7 @@ case "$cmd" in
     exit "$status"
     ;;
   sweep)
-    echo "agent: local sweep runs are retired; start the jobs through the dispatcher: zcode-job start <owner/repo> <prompt>" >&2
+    echo "agent: local sweep runs are retired; start the jobs through the dispatcher: untrusted-job start <owner/repo> <prompt>" >&2
     exit 64
     ;;
   shell)

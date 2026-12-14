@@ -18,9 +18,9 @@ Architecture: [docs.jacobpevans.com/autonomous-agents](https://docs.jacobpevans.
   dispatcher for the sandbox Docker host ([below](#host-dispatcher)).
 - `packages.*.ci-resolver`: `ci-resolver` reconciles failed workflow runs into
   check runs, dispatcher jobs, and review requests.
-- `packages.*.zcode-job`: SSH client for dispatcher batch tools, with JSON
-  output and an approved repository subset.
-- `homeManagerModules.zcode-job`: Optional client package and configuration
+- `packages.*.untrusted-job`: SSH runner for untrusted, non-zero-data-retention
+  executors, with JSON output and an approved repository subset.
+- `homeManagerModules.untrusted-job`: Optional client package and configuration
   for a restricted SSH alias and native Web/Server URL.
 - `lib.egressDomains`: Egress allowlist enforced by the Docker host's CONNECT
   proxy.
@@ -45,45 +45,49 @@ The agent image itself is published by CI to
 pulls it on first use. Building the image locally requires a Linux
 builder: `nix build .#agent-image`.
 
-## ZCode client
+## Untrusted job runner
 
-`zcode-job` submits batch work to the restricted dispatcher. Its configuration
+`untrusted-job` submits batch work to the restricted dispatcher for untrusted,
+non-zero-data-retention executors. Its configuration
 contains the SSH alias, approved non-sensitive repository subset, and the SSO
 URL of the always-on native Web/Server session. The Home Manager module is
 disabled by default and requires an explicit repository list when enabled.
 An entry may be an exact `owner/repo` or an `owner/*` pattern.
+The `zcode-job` command remains as a compatibility alias.
 
 ```sh
-zcode-job repos
-zcode-job start "$repo" "$prompt"
-zcode-job start --tool opencode "$repo" "$prompt"
-zcode-job status "$job_id"
-zcode-job result "$job_id"
-zcode-job continue "$job_id" "$message"
-zcode-job cancel "$job_id"
-zcode-job live
+untrusted-job repos
+untrusted-job start "$repo" "$prompt"
+untrusted-job start --tool opencode "$repo" "$prompt"
+untrusted-job status "$job_id"
+untrusted-job result "$job_id"
+untrusted-job continue "$job_id" "$message"
+untrusted-job cancel "$job_id"
+untrusted-job live
 ```
 
 `start` and `continue` poll until the job ends and print one line:
 `DONE|<job-id>|<pr-url-or-no-pr>`, `PATCH_READY|<job-id>|no-pr`, or
-`FAIL|<job-id>|<reason>`. `ZCODE_JOB_WAIT`
+`FAIL|<job-id>|<reason>`. `UNTRUSTED_JOB_WAIT`
 sets the wait in seconds (default 240, clamped to 1–290); a timeout prints
 `FAIL|<job-id>|timeout` and leaves the job running. When a `zcode` job fails
 rate-limited (`exit 76`), the client retries once with
-`ZCODE_JOB_FALLBACK_TOOL` (default `qwen-code`) for the same repository and
+`UNTRUSTED_JOB_FALLBACK_TOOL` (default `qwen-code`) for the same repository and
 prompt, and the replacement job id appears in every later line. The server
 reports `retrying` while it starts a batch fallback, then retries the job once
 inside the same job with
 `AGENT_DISPATCH_FALLBACK_TOOL` (default `qwen-code`; empty disables), so the job
 id stays the same and the client keeps waiting. Setting
-`ZCODE_JOB_FALLBACK_TOOL` empty disables the client fallback.
-`ZCODE_JOB_JSON=1` returns the immediate JSON response instead. Other
+`UNTRUSTED_JOB_FALLBACK_TOOL` empty disables the client fallback.
+`UNTRUSTED_JOB_JSON=1` returns the immediate JSON response instead. Other
 commands print JSON. `result`
 requires a terminal job and includes `job`, `tool`, `repo`, `state`, `pr`, and
 `duration`. Server-fallback results also include
 `fallback_from: zcode`. A `patch-ready` result appends its reason
 and complete leak-scanned unified diff; `status` and `result` exit successfully.
 `live` returns the configured SSO URL; `repos` returns the approved subset.
+The previous `ZCODE_JOB_*` environment variable names remain accepted, with
+the `UNTRUSTED_JOB_*` names taking precedence.
 `start --tool` selects `zcode` (default), `opencode`, `opencode-local`,
 `opencode-zai`, `opencode-qwen`, `cursor-agent`, `qwen-code`, or `claude-router`. The dispatcher reports the
 requested tool, and each job reports the tool it ran under. Unapproved
@@ -105,7 +109,7 @@ eligibility and trusted verification of the returned draft PR.
 # One-shot autonomous run against a repo; output is a branch + PR. Start it
 # through the dispatcher. Local `agent run --repo` is retired; it exits and
 # prints this command instead.
-zcode-job start dryvist/some-repo "fix the flaky test in ci.yml"
+untrusted-job start dryvist/some-repo "fix the flaky test in ci.yml"
 
 # Qwen Code against an OpenAI-compatible endpoint; values come from the caller
 AGENT_ROUTER_BASE_URL="$MODEL_ENDPOINT" AGENT_ROUTER_KEY="$MODEL_ROUTER_KEY" \
@@ -205,7 +209,7 @@ agent-dispatch check
   jobs run once and report the created commit
   oid, or an empty `commit` field when there is no change. A workflow or other
   `.github/` edit that passes the remaining checks ends as `patch-ready`: the
-  complete unified diff is available in `zcode-job result` for a trusted caller
+  complete unified diff is available in `untrusted-job result` for a trusted caller
   to review and publish. The entrypoint uses exit code 67 for a workflow-path
   diff, which the dispatcher maps to this terminal state. It creates no GitHub
   branch, commit, or pull request.

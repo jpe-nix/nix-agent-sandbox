@@ -612,7 +612,7 @@ class ResolverTests(unittest.TestCase):
             self.resolver.process_group(self.group())
         self.assertEqual(check["status"], "completed")
         self.assertEqual(check["conclusion"], "action_required")
-        self.assertIn("zcode-job result j-patch-ready", check["output"]["summary"])
+        self.assertIn("untrusted-job result j-patch-ready", check["output"]["summary"])
         self.assertEqual(self.gh.checks[(REPO, SHA)], [check])
         self.assertEqual([args[0] for args in self.dispatched], ["status"])
         task.assert_called_once()

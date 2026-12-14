@@ -82,7 +82,8 @@
         repoGroups = import ./nix/repo-groups.nix;
       };
 
-      homeManagerModules.zcode-job = import ./nix/zcode-job-module.nix;
+      homeManagerModules.untrusted-job = import ./nix/untrusted-job-module.nix;
+      homeManagerModules.zcode-job = self.homeManagerModules.untrusted-job;
 
       packages = forSystems allSystems (
         system:
@@ -108,7 +109,8 @@
             '';
           };
           zammad-mcp = zammadMcpPackage;
-          zcode-job = pkgs.callPackage ./nix/zcode-job.nix { };
+          untrusted-job = pkgs.callPackage ./nix/untrusted-job.nix { };
+          zcode-job = self.packages.${system}.untrusted-job;
           default = self.packages.${system}.agent-cli;
         }
         // lib.optionalAttrs (lib.elem system linuxSystems) {
@@ -212,16 +214,16 @@
                   bats ${./tests/agent-cli-spool.bats}
                 touch $out
               '';
-          zcode-job =
+          untrusted-job =
             let
               sshStub = pkgs.writeShellApplication {
                 name = "ssh";
                 runtimeInputs = [ pkgs.jq ];
                 text = builtins.readFile ./tests/ssh-stub.sh;
               };
-              client = self.packages.${system}.zcode-job.override { sshBin = "${sshStub}/bin/ssh"; };
+              client = self.packages.${system}.untrusted-job.override { sshBin = "${sshStub}/bin/ssh"; };
             in
-            pkgs.runCommand "zcode-job-tests"
+            pkgs.runCommand "untrusted-job-tests"
               {
                 nativeBuildInputs = with pkgs; [
                   bats
@@ -236,38 +238,53 @@
                 cp -r ${./scripts} scripts
                 chmod -R u+w tests scripts
                 node --test tests/zcode-web-model.test.mjs
-                ZCODE_JOB_BIN=${client}/bin ZCODE_JOB_SCRIPTS=${./scripts} \
-                  bats ${./tests/zcode-job.bats}
+                UNTRUSTED_JOB_BIN=${client}/bin UNTRUSTED_JOB_SCRIPTS=${./scripts} \
+                  bats ${./tests/untrusted-job.bats}
                 touch $out
               '';
           # The wrapper calls the system ssh on darwin and the Nix openssh elsewhere.
-          zcode-job-ssh =
+          zcode-job = self.checks.${system}.untrusted-job;
+          untrusted-job-ssh =
             let
-              darwin = self.packages.${system}.zcode-job.override { isDarwin = true; };
-              linux = self.packages.${system}.zcode-job.override { isDarwin = false; };
+              darwin = self.packages.${system}.untrusted-job.override { isDarwin = true; };
+              linux = self.packages.${system}.untrusted-job.override { isDarwin = false; };
             in
-            pkgs.runCommand "zcode-job-ssh-tests" { } ''
-              grep -qx 'ZCODE_JOB_SSH=/usr/bin/ssh' ${darwin}/bin/zcode-job
-              grep -qx 'ZCODE_JOB_SSH=${pkgs.openssh}/bin/ssh' ${linux}/bin/zcode-job
+            pkgs.runCommand "untrusted-job-ssh-tests" { } ''
+              grep -qx 'export UNTRUSTED_JOB_SSH=/usr/bin/ssh' ${darwin}/bin/untrusted-job
+              grep -qx 'export UNTRUSTED_JOB_SSH=${pkgs.openssh}/bin/ssh' ${linux}/bin/untrusted-job
               touch $out
             '';
-          zcode-job-module =
+          zcode-job-ssh = self.checks.${system}.untrusted-job-ssh;
+          untrusted-job-module =
             let
               allowedRepos =
                 (pkgs.lib.evalModules {
                   modules = [
-                    self.homeManagerModules.zcode-job
+                    self.homeManagerModules.untrusted-job
                     {
                       _module.args.pkgs = pkgs;
                       _module.check = false;
                     }
                   ];
-                }).options.programs.zcode-job.allowedRepos.type.nestedTypes.elemType.check;
+                }).options.programs.untrusted-job.allowedRepos.type.nestedTypes.elemType.check;
+              legacyAllowedRepos =
+                (pkgs.lib.evalModules {
+                  modules = [
+                    self.homeManagerModules.untrusted-job
+                    {
+                      _module.args.pkgs = pkgs;
+                      _module.check = false;
+                      programs.zcode-job.allowedRepos = [ "owner/repo" ];
+                    }
+                  ];
+                }).config.programs.untrusted-job.allowedRepos;
             in
             assert allowedRepos "owner/repo" && allowedRepos "Owner/*";
             assert !(allowedRepos "owner/*x");
             assert !(allowedRepos "*/repo");
-            pkgs.runCommand "zcode-job-module-tests" { } "touch $out";
+            assert legacyAllowedRepos == [ "owner/repo" ];
+            pkgs.runCommand "untrusted-job-module-tests" { } "touch $out";
+          zcode-job-module = self.checks.${system}.untrusted-job-module;
           # Fails unless every repo-check binary the image bakes onto PATH
           # is present in a /bin merged from the same package list.
           agent-image-toolchain =

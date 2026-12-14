@@ -12,13 +12,18 @@
 # curl comes from the host; it stays off runtimeInputs so the bats suite can
 # stand it in from PATH.
 writeShellApplication {
-  name = "zcode-job";
+  name = "untrusted-job";
   runtimeInputs = [
     jq
     coreutils
   ];
+  derivationArgs = {
+    postInstall = ''
+      ln -s untrusted-job "$out/bin/zcode-job"
+    '';
+  };
   text = ''
-    ZCODE_JOB_SSH=${sshBin}
+    export UNTRUSTED_JOB_SSH=${sshBin}
   ''
-  + builtins.readFile ../scripts/zcode-job.sh;
+  + builtins.readFile ../scripts/untrusted-job.sh;
 }
