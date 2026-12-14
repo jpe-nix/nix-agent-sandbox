@@ -1107,6 +1107,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   [ "$(jq -r .runs <<<"$output")" -eq 2 ]
   [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state")" = retrying ]
   [ "$(cat "$STUB_DIR/run1-state-before-fallback")" = retrying ]
+  [ -f "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/started" ]
   [ "$(cat "$STUB_DIR/ntfy-count.$id")" -eq 1 ]
   jq -e '.tool == "qwen-code" and .fallback_from == "zcode"' \
     "$AGENT_DISPATCH_STATE_DIR/$id/job.json" >/dev/null
@@ -1436,6 +1437,41 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   [ "$(jq -r .state <<<"$output")" = cancelled ]
   run ! grep -q 'POST https://ntfy.test/ai-jobs' "$STUB_DIR/calls.log"
   grep -qx "docker rm -f cid0123" "$STUB_DIR/argv.log"
+}
+
+@test "refresh keeps retrying run with no manager pid inside the start grace" {
+  local id=j-0123456789abcdef rdir
+  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
+  mkdir -p "$rdir/final"
+  printf '{"job":"%s","tool":"zcode","repo":"dryvist/nix-ai"}\n' "$id" \
+    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
+  echo retrying >"$rdir/state"
+  date +%s >"$rdir/ended"
+
+  run --separate-stderr dispatch refresh
+  [ "$status" -eq 0 ]
+  [ "$(cat "$rdir/state")" = retrying ]
+  [ "$(jq --arg id "$id" '[.settled[] | select(. == $id)] | length' <<<"$output")" -eq 0 ]
+}
+
+@test "refresh fails retrying run when its manager pid is dead" {
+  local id=j-0123456789abcdef rdir dead_pid
+  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
+  mkdir -p "$rdir/final" "$AGENT_DISPATCH_STATE_DIR/$id/manager"
+  printf '{"job":"%s","tool":"zcode","repo":"dryvist/nix-ai"}\n' "$id" \
+    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
+  echo retrying >"$rdir/state"
+  date +%s >"$rdir/ended"
+  printf '%s' 'original prompt' >"$rdir/prompt"
+  dead_pid=$(bash -c 'echo $$')
+  printf '%s\n' "$dead_pid" >"$AGENT_DISPATCH_STATE_DIR/$id/manager/pid"
+
+  run --separate-stderr dispatch refresh
+  [ "$status" -eq 0 ]
+  [ "$(cat "$rdir/state")" = failed ]
+  [ "$(cat "$rdir/reason")" = "fallback did not start: job manager unavailable after retrying" ]
+  [ ! -e "$rdir/prompt" ]
+  [ "$(jq --arg id "$id" '[.settled[] | select(. == $id)] | length' <<<"$output")" -eq 1 ]
 }
 
 @test "continue reuses the job token and workspace without another login" {

@@ -1150,6 +1150,28 @@ fallback_not_started() {
     echo "agent-dispatch: $id: result notification incomplete" >&2
 }
 
+# settle_stale_retry <id> <run-dir>: fail a retry whose manager did not start.
+# Refresh sends no notification because the job token lives only in the manager's memory.
+settle_stale_retry() {
+  local id=$1 rdir=$2 manager_pid ended now
+  manager_pid=$(cat "$STATE_DIR/$id/manager/pid" 2>/dev/null || true)
+  if [[ $manager_pid =~ ^[0-9]+$ ]] && kill -0 "$manager_pid" 2>/dev/null; then
+    return 1
+  fi
+  if [ -z "$manager_pid" ]; then
+    ended=$(cat "$rdir/ended" 2>/dev/null || true)
+    if [[ $ended =~ ^[0-9]+$ ]]; then
+      now=$(date +%s)
+      [ $((now - ended)) -ge 60 ] || return 1
+    fi
+  fi
+  echo "fallback did not start: job manager unavailable after retrying" >"$rdir/reason"
+  echo failed >"$rdir/state"
+  rm -f "$STATE_DIR/$id/runs/1/prompt"
+  job_json "$id" | jq -c 'del(.output)' >>"$STATE_DIR/jobs.jsonl" || true
+  return 0
+}
+
 redact_log_values() {
   local line value
   while IFS= read -r line || [ -n "$line" ]; do
@@ -1671,6 +1693,7 @@ job_loop() {
           prompt=${prompt%.}
           next=$((run + 1))
           if mkdir "$STATE_DIR/$id/runs/$next"; then
+            date +%s >"$STATE_DIR/$id/runs/$next/started"
             if jq --arg tool "$fallback_tool" \
               '.tool = $tool | .fallback_from = "zcode"' \
               "$STATE_DIR/$id/job.json" >"$STATE_DIR/$id/job.json.tmp" &&
@@ -2014,26 +2037,14 @@ cmd_refresh() {
       fi
       finalize "$id" "${rdir##*/}"
       if [ "$(cat "$rdir/state" 2>/dev/null || true)" = retrying ]; then
-        manager_pid=$(cat "$dir/manager/pid" 2>/dev/null || true)
-        if [[ ! $manager_pid =~ ^[0-9]+$ ]] || ! kill -0 "$manager_pid" 2>/dev/null; then
-          echo "fallback did not start: job manager unavailable after retrying" >"$rdir/reason"
-          echo failed >"$rdir/state"
-          job_json "$id" | jq -c 'del(.output)' >>"$STATE_DIR/jobs.jsonl" || true
-        fi
+        settle_stale_retry "$id" "$rdir" || true
       fi
       settled+=("$id")
     else
       if [ "$(cat "$rdir/state" 2>/dev/null || true)" = retrying ]; then
-        manager_pid=$(cat "$dir/manager/pid" 2>/dev/null || true)
-        if [[ $manager_pid =~ ^[0-9]+$ ]] && kill -0 "$manager_pid" 2>/dev/null; then
-          continue
+        if settle_stale_retry "$id" "$rdir"; then
+          settled+=("$id")
         fi
-        # The manager owns the in-memory job token. Refresh cannot notify after
-        # that process exits, so settle the stale retry instead of pruning it.
-        echo "fallback did not start: job manager unavailable after retrying" >"$rdir/reason"
-        echo failed >"$rdir/state"
-        job_json "$id" | jq -c 'del(.output)' >>"$STATE_DIR/jobs.jsonl" || true
-        settled+=("$id")
         continue
       fi
       ended=$(cat "$rdir/ended" 2>/dev/null || echo "$now")
