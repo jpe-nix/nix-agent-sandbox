@@ -43,6 +43,14 @@ case "$1" in
     [ "${STUB_CREATE_FAIL_ON:-}" != "$create_n" ] || exit 1
     echo "${STUB_CID:-cid0123}"
     ;;
+  start)
+    start_n=$(next start)
+    if [ "${STUB_CANCEL_ON_START:-}" = "$start_n" ]; then
+      for job_dir in "$AGENT_DISPATCH_STATE_DIR"/j-*; do
+        if [ -d "$job_dir/runs/$start_n" ]; then : >"$job_dir/runs/$start_n/cancel"; fi
+      done
+    fi
+    ;;
   cp)
     if [ "$2" = - ]; then
       cat >"$STUB_DIR/cp.$(next cp).tar"

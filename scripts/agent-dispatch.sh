@@ -1583,6 +1583,8 @@ run_job() {
     abort "$id" "$run" "container start failed" "$tok"
     return 1
   }
+  # A cancel that landed after the check above could not kill a container that had not started.
+  if [ -e "$rdir/cancel" ]; then docker kill "$cid" >/dev/null 2>&1 || true; fi
   unset bucket external_bucket cursor_external_bucket value role_response wrapped_response sandbox_role_id sandbox_wrapped_secret_id
   echo running >"$rdir/state"
 
@@ -1702,6 +1704,8 @@ job_loop() {
           next=$((run + 1))
           if mkdir "$STATE_DIR/$id/runs/$next"; then
             date +%s >"$STATE_DIR/$id/runs/$next/started"
+            # A cancel that reached run 1 after the check above carries over; cancel checks for this run after writing.
+            if [ -e "$rdir/cancel" ]; then : >"$STATE_DIR/$id/runs/$next/cancel"; fi
             if jq --arg tool "$fallback_tool" \
               '.tool = $tool | .fallback_from = "zcode"' \
               "$STATE_DIR/$id/job.json" >"$STATE_DIR/$id/job.json.tmp" &&
