@@ -27,7 +27,7 @@ setup() {
 @test "sweep is retired: exits before any container and names the dispatcher" {
   run bash "$AGENT_CLI_SOURCE" sweep --group nix "hello"
   [ "$status" -eq 64 ]
-  [[ "$output" == *"local sweep runs are retired; start the jobs through the dispatcher: zcode-job start <owner/repo> <prompt>"* ]]
+  [[ "$output" == *"local sweep runs are retired; start the jobs through the dispatcher: untrusted-job start <owner/repo> <prompt>"* ]]
   [ ! -e "$STUB_LOG" ]
   [ ! -e "$CONTAINER_LOG" ]
 }
@@ -35,7 +35,7 @@ setup() {
 @test "run --repo is retired: exits before any container and names the dispatcher" {
   run bash "$AGENT_CLI_SOURCE" run --repo dryvist/example "hello"
   [ "$status" -eq 64 ]
-  [[ "$output" == *"local --repo runs are retired; start the job through the dispatcher: zcode-job start <owner/repo> <prompt>"* ]]
+  [[ "$output" == *"local --repo runs are retired; start the job through the dispatcher: untrusted-job start <owner/repo> <prompt>"* ]]
   [ ! -e "$STUB_LOG" ]
   [ ! -e "$CONTAINER_LOG" ]
 }

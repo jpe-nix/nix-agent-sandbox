@@ -1,0 +1,54 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.programs.untrusted-job;
+  repoPattern = "[A-Za-z0-9][A-Za-z0-9-]{0,38}/([A-Za-z0-9._-]{1,100}|\\*)";
+in
+{
+  imports = [
+    (lib.mkRenamedOptionModule [ "programs" "zcode-job" ] [ "programs" "untrusted-job" ])
+  ];
+  options.programs.untrusted-job = {
+    disabled = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Disable the untrusted job runner client.";
+    };
+    sshHost = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9._-]*");
+      default = null;
+      description = "SSH config alias for the restricted dispatcher account.";
+    };
+    allowedRepos = lib.mkOption {
+      type = lib.types.listOf (lib.types.strMatching repoPattern);
+      default = [ ];
+      description = "Approved non-sensitive subset of the dispatcher installation's repositories.";
+    };
+    liveUrl = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "https://[^[:space:]]+");
+      default = null;
+      description = "SSO URL of the always-on upstream ZCode Web/Server session.";
+    };
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = pkgs.callPackage ./untrusted-job.nix { };
+      description = "The untrusted job runner package.";
+    };
+  };
+  config = lib.mkIf (!cfg.disabled) {
+    assertions = [
+      {
+        assertion = cfg.allowedRepos != [ ] && cfg.sshHost != null && cfg.liveUrl != null;
+        message = "untrusted-job requires an approved repository list, SSH alias and HTTPS session URL.";
+      }
+    ];
+    home.packages = [ cfg.package ];
+    xdg.configFile."untrusted-job/config.json".text = builtins.toJSON {
+      inherit (cfg) sshHost allowedRepos liveUrl;
+    };
+  };
+}

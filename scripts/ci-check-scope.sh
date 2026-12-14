@@ -26,7 +26,7 @@ elif [[ $event == pull_request ]]; then
   for path in "$@"; do
     case $path in
       flake.nix|flake.lock)
-        for target in agent-cli agent-dispatch agent-cli-spool ci-resolver zcode-job zcode-job-module sandbox-contract agent-image; do
+        for target in agent-cli agent-dispatch agent-cli-spool ci-resolver untrusted-job untrusted-job-module sandbox-contract agent-image; do
           add_target "$target"
         done
         image=true
@@ -41,11 +41,11 @@ elif [[ $event == pull_request ]]; then
       scripts/ci-resolver.py|tests/test_ci_resolver.py)
         add_target ci-resolver
         ;;
-      nix/zcode-job.nix|scripts/zcode-job.sh|scripts/zcode-model.mjs|scripts/zcode-web-task.mjs|scripts/zcode-web-supervisor.mjs|tests/zcode-job.bats|tests/zcode-web-model.test.mjs|tests/ssh-stub.sh)
-        add_target zcode-job
+      nix/untrusted-job.nix|nix/zcode-job.nix|scripts/zcode-job.sh|tests/zcode-job.bats|scripts/untrusted-job.sh|scripts/zcode-model.mjs|scripts/zcode-web-task.mjs|scripts/zcode-web-supervisor.mjs|tests/untrusted-job.bats|tests/zcode-web-model.test.mjs|tests/ssh-stub.sh)
+        add_target untrusted-job
         ;;
-      nix/zcode-job-module.nix)
-        add_target zcode-job-module
+      nix/untrusted-job-module.nix|nix/zcode-job-module.nix)
+        add_target untrusted-job-module
         ;;
       nix/task-profiles.nix|nix/egress-domains.nix|nix/repo-groups.nix)
         add_target sandbox-contract
