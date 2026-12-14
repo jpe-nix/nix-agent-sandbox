@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.31.1](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.31.0...v1.31.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **agent-dispatch:** retry a rate-limited zcode job with the fallback tool inside the same job ([ecb8fd7](https://github.com/jpe-nix/nix-agent-sandbox/commit/ecb8fd78ea140a2f6e31d66edcf5a0058795ab58))
+
 ## [1.31.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.30.4...v1.31.0) (2026-12-14)
 
 
