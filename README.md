@@ -88,8 +88,8 @@ and complete leak-scanned unified diff; `status` and `result` exit successfully.
 `live` returns the configured SSO URL; `repos` returns the approved subset.
 The previous `ZCODE_JOB_*` environment variable names remain accepted, with
 the `UNTRUSTED_JOB_*` names taking precedence.
-`start --tool` selects `zcode` (default), `opencode`, `opencode-local`,
-`opencode-zai`, `opencode-qwen`, `cursor-agent`, `qwen-code`, or `claude-router`. The dispatcher reports the
+`start --tool` selects `opencode-qwen` (default), `zcode`, `opencode`,
+`opencode-local`, `opencode-zai`, `cursor-agent`, `qwen-code`, or `claude-router`. The dispatcher reports the
 requested tool, and each job reports the tool it ran under. Unapproved
 repositories and unknown tools fail before SSH. Continuations and cancellations
 verify the job's tool and repository before sending a mutation.

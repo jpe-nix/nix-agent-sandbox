@@ -78,10 +78,13 @@ sanitized_git_env=$'GIT_TERMINAL_PROMPT=0\nGIT_ASKPASS=/bin/false\nGIT_CONFIG_GL
   done
 }
 
-@test "start --tool zcode selects the zcode tool" {
-  run client start --tool zcode dryvist/example Review
+@test "start defaults to opencode-qwen" {
+  jq '.tool = "opencode-qwen"' "$STUB_DIR/response.json" >"$STUB_DIR/next.json"
+  mv "$STUB_DIR/next.json" "$STUB_DIR/response.json"
+  run client start dryvist/example Review
   [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_DIR/ssh-commands")" = "start zcode dryvist/example Review" ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "start opencode-qwen dryvist/example Review" ]
+  [ "$(jq -r '.tool' <<<"$output")" = opencode-qwen ]
 }
 
 @test "start --tool forwards the chosen tool and returns its job" {

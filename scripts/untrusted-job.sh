@@ -17,7 +17,7 @@ if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
     'start and continue wait up to UNTRUSTED_JOB_WAIT seconds (default 240, range 1..290).' \
     'Set UNTRUSTED_JOB_JSON=1 for the original immediate JSON response.' \
     'A rate-limited zcode job (exit 76) retries once with UNTRUSTED_JOB_FALLBACK_TOOL (default qwen-code; empty disables).' \
-    'tools: zcode (default), opencode, opencode-local, opencode-zai, opencode-qwen, cursor-agent, qwen-code, claude-router'
+    'tools: opencode-qwen (default), zcode, opencode, opencode-local, opencode-zai, cursor-agent, qwen-code, claude-router'
   exit 0
 fi
 
@@ -195,7 +195,7 @@ request() {
 
 case "$verb" in
   start)
-    requested_tool=zcode
+    requested_tool=opencode-qwen
     if [ "${1:-}" = --tool ]; then
       [ $# -ge 2 ] || fail "usage: untrusted-job start [--tool <tool>] <owner/repo> <prompt>"
       requested_tool=$2
