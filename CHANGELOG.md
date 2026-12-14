@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.32.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.31.1...v1.32.0) (2026-12-14)
+
+
+### Features
+
+* **untrusted-job:** rename the job runner, keep zcode-job as an alias ([#293](https://github.com/jpe-nix/nix-agent-sandbox/issues/293)) ([4e4a964](https://github.com/jpe-nix/nix-agent-sandbox/commit/4e4a9647531d18a98bd39aa431f7e1a8b3553127))
+
 ## [1.31.1](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.31.0...v1.31.1) (2026-12-14)
 
 
