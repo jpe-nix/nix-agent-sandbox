@@ -1093,11 +1093,10 @@ run_state() {
 renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok1' "$STUB_DIR/calls.log" || true; }
 
 @test "batch zcode exit 76 retries qwen-code once in the same job with the original prompt" {
-  local id prompt='original batch prompt' start_stderr
+  local id prompt='original batch prompt'
   export STUB_EXIT_SEQUENCE=76,0 STUB_NTFY_COUNT=2
   run --separate-stderr dispatch start zcode dryvist/nix-ai "$prompt"
   [ "$status" -eq 0 ]
-  start_stderr=$stderr
   id=$(jq -r .job <<<"$output")
 
   run --separate-stderr dispatch status "$id"
@@ -1111,7 +1110,8 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   create_args 2
   has_pair -e AGENT_TOOL=qwen-code
   [ "$(tar -xOf "$STUB_DIR/cp.2.tar" .agent-prompt)" = "$prompt" ]
-  [[ $start_stderr == *"agent-dispatch: $id: retrying zcode with qwen-code"* ]]
+  grep -qF "agent-dispatch: $id: retrying zcode with qwen-code" \
+    "$AGENT_DISPATCH_STATE_DIR/$id/dispatch.log"
 
   local rec
   rec=$(http_rec "POST https://ntfy.test/ai-jobs")
