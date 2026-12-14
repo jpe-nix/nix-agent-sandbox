@@ -2035,9 +2035,14 @@ cmd_refresh() {
       else
         status=$(docker inspect -f '{{.State.Status}}' "$cid" 2>/dev/null || echo gone)
         case "$status" in
-          created | running | restarting | paused) continue ;;
+          running | restarting | paused) continue ;;
+          created)
+            # Created but never started: settle on the same cutoff as a launch without a container.
+            [ $((now - $(cat "$rdir/started" 2>/dev/null || echo "$now"))) -ge 600 ] || continue
+            echo "launch interrupted" >"$rdir/reason"
+            ;;
+          *) docker inspect -f '{{.State.ExitCode}}' "$cid" >"$rdir/exit" 2>/dev/null || rm -f "$rdir/exit" ;;
         esac
-        docker inspect -f '{{.State.ExitCode}}' "$cid" >"$rdir/exit" 2>/dev/null || rm -f "$rdir/exit"
       fi
       finalize "$id" "${rdir##*/}"
       if [ "$(cat "$rdir/state" 2>/dev/null || true)" = retrying ]; then

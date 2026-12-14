@@ -1439,6 +1439,30 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   grep -qx "docker rm -f cid0123" "$STUB_DIR/argv.log"
 }
 
+@test "refresh settles a container that was created but never started once past the launch cutoff" {
+  local id=j-0123456789abcdef rdir
+  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/2"
+  mkdir -p "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/final" "$rdir"
+  printf '{"job":"%s","tool":"qwen-code","repo":"dryvist/nix-ai","tty":false,"fallback_from":"zcode"}\n' "$id" \
+    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
+  echo retrying >"$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state"
+  echo cid0123 >"$rdir/cid"
+  echo starting >"$rdir/state"
+  date +%s >"$rdir/started"
+  export STUB_STATUS=created
+
+  run --separate-stderr dispatch refresh
+  [ "$(jq -c .settled <<<"$output")" = "[]" ]
+  [ "$(cat "$rdir/state")" = starting ]
+
+  echo $(($(date +%s) - 700)) >"$rdir/started"
+  run --separate-stderr dispatch refresh
+  [ "$(jq -c .settled <<<"$output")" = "[\"$id\"]" ]
+  [ "$(cat "$rdir/state")" = failed ]
+  [ "$(cat "$rdir/reason")" = "fallback did not start: launch interrupted" ]
+  grep -qx "docker rm -f cid0123" "$STUB_DIR/argv.log"
+}
+
 @test "refresh keeps retrying run with no manager pid inside the start grace" {
   local id=j-0123456789abcdef rdir
   rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
