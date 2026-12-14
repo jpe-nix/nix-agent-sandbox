@@ -153,7 +153,9 @@ request() {
   repo=$(jq -r '.repo' <<<"$response")
   allowed_repo "$repo" || fail "Dispatcher repository is not approved" 1
   if [ "$request_verb" = start ]; then
+    # The server may already have moved a rate-limited zcode job to its fallback tool.
     [ "$returned_tool" = "$requested_tool" ] ||
+      { [ "$requested_tool" = zcode ] && jq -e '.fallback_from == "zcode"' <<<"$response" >/dev/null; } ||
       fail "Dispatcher returned a different tool" 1
     [ "${repo,,}" = "${requested_repo,,}" ] ||
       fail "Dispatcher returned a different repository" 1
