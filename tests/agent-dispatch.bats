@@ -1447,6 +1447,20 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   [ "$(ls -l "$result" | cut -c2-10)" = rw------- ]
 }
 
+@test "cancel accepts a run mid-finalize and refuses a settled run" {
+  local id
+  export STUB_NO_WAITER=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  id=$(jq -r .job <<<"$output")
+  mkdir "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/final"
+  run --separate-stderr dispatch cancel "$id"
+  [ "$status" -eq 0 ]
+  [ -e "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/cancel" ]
+  echo failed >"$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state"
+  run --separate-stderr dispatch cancel "$id"
+  [ "$status" -eq 1 ]
+}
+
 @test "cancel kills a running job; refresh settles it as cancelled" {
   local id rec
   export STUB_NO_WAITER=1

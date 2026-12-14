@@ -2001,11 +2001,14 @@ cmd_cancel() {
   job_exists "$id"
   rdir="$STATE_DIR/$id/runs/$(latest_run "$id")"
   state=$(cat "$rdir/state" 2>/dev/null || true)
-  [ ! -d "$rdir/final" ] || [ "$state" = retrying ] || {
-    job_json "$id"
-    echo "agent-dispatch: job is not running" >&2
-    exit 1
-  }
+  # The state file, written last by finalize, is what marks a run settled; a run mid-finalize still takes a cancel.
+  case "$state" in
+    succeeded | patch-ready | failed | cancelled | timeout)
+      job_json "$id"
+      echo "agent-dispatch: job is not running" >&2
+      exit 1
+      ;;
+  esac
   : >"$rdir/cancel"
   # A fallback run may have been created meanwhile; mark it too.
   if [ "$STATE_DIR/$id/runs/$(latest_run "$id")" != "$rdir" ]; then
