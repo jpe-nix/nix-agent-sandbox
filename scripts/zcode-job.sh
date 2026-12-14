@@ -95,7 +95,8 @@ verb="${1:-}"
 id=""
 
 request() {
-  local rc returned_tool stderr_file matched line reason
+  local rc returned_tool stderr_file matched line reason request_verb
+  request_verb=${1%% *}
   stderr_file=$(mktemp)
   if response=$(timeout "${request_timeout:-300}" "$ZCODE_JOB_SSH" -T -n -o BatchMode=yes -o ConnectTimeout=10 \
       -o ServerAliveInterval=15 -o ServerAliveCountMax=2 \
@@ -151,7 +152,7 @@ request() {
   tool_allowed "$returned_tool" || fail "Dispatcher tool is not supported" 1
   repo=$(jq -r '.repo' <<<"$response")
   allowed_repo "$repo" || fail "Dispatcher repository is not approved" 1
-  if [ "$verb" = start ]; then
+  if [ "$request_verb" = start ]; then
     [ "$returned_tool" = "$requested_tool" ] ||
       fail "Dispatcher returned a different tool" 1
     [ "${repo,,}" = "${requested_repo,,}" ] ||
@@ -221,8 +222,8 @@ case "$verb" in
       jq -e '.state | IN("succeeded", "patch-ready", "failed", "cancelled", "timeout")' \
         <<<"$response" >/dev/null || fail "Job has no terminal result" 1
       response=$(jq -c '. + {result: (["job: " + .job, "tool: " + .tool,
-        "repo: " + .repo, "state: " + .state,
         (if .fallback_from == null then empty else "fallback_from: " + .fallback_from end),
+        "repo: " + .repo, "state: " + .state,
         "pr: " + (if .pr == "" then "none" else .pr end),
         "duration: " + (.duration | tostring) + "s",
         "output:\n" + (.output // "") +
