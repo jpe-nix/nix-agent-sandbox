@@ -1454,6 +1454,21 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   [ "$(jq --arg id "$id" '[.settled[] | select(. == $id)] | length' <<<"$output")" -eq 0 ]
 }
 
+@test "continue waits for the run state, not only the final marker" {
+  local id=j-0123456789abcdef rdir state
+  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
+  mkdir -p "$rdir/final"
+  printf '{"job":"%s","tool":"zcode","repo":"dryvist/nix-ai","tty":false}\n' "$id" \
+    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
+  for state in running retrying; do
+    echo "$state" >"$rdir/state"
+    run --separate-stderr dispatch continue "$id" "next step"
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "agent-dispatch: job is still running" ]
+    [ ! -e "$AGENT_DISPATCH_STATE_DIR/$id/runs/2" ]
+  done
+}
+
 @test "refresh fails retrying run when its manager pid is dead" {
   local id=j-0123456789abcdef rdir dead_pid
   rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
@@ -1479,11 +1494,12 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   export STUB_KEEP_WAITER=1 AGENT_DISPATCH_NTFY_JOBS=1
   run --separate-stderr dispatch start zcode dryvist/nix-ai "first"
   id=$(jq -r .job <<<"$output")
-  for ((i = 0; i < 100; i++)); do
-    [ -d "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/final" ] && break
+  # finalize writes the state file last, so wait for it rather than final/.
+  for ((i = 0; i < 250; i++)); do
+    [[ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state" 2>/dev/null)" =~ ^(succeeded|patch-ready)$ ]] && break
     sleep 0.02
   done
-  [ -d "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/final" ]
+  [[ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state")" =~ ^(succeeded|patch-ready)$ ]]
   run --separate-stderr ssh_cmd "continue $id now add tests"
   [ "$status" -eq 0 ]
   [ "$(jq -r .runs <<<"$output")" = 2 ]

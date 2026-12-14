@@ -1944,11 +1944,15 @@ cmd_continue() {
     echo "agent-dispatch: job is still running" >&2
     exit 1
   }
-  if [ "$(cat "$dir/runs/$last/state" 2>/dev/null || true)" = retrying ]; then
-    job_json "$id"
-    echo "agent-dispatch: job is still running" >&2
-    exit 1
-  fi
+  # The state file, written last by finalize, is what marks a run settled.
+  case "$(cat "$dir/runs/$last/state" 2>/dev/null || true)" in
+    succeeded | patch-ready | failed | cancelled | timeout) ;;
+    *)
+      job_json "$id"
+      echo "agent-dispatch: job is still running" >&2
+      exit 1
+      ;;
+  esac
   manager_pid=$(cat "$dir/manager/pid" 2>/dev/null || true)
   if [[ ! $manager_pid =~ ^[0-9]+$ ]] || ! kill -0 "$manager_pid" 2>/dev/null; then
     refuse "job token is unavailable; start a new job"
