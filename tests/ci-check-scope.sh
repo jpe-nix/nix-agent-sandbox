@@ -30,6 +30,7 @@ expect $'image=false\ntargets=untrusted-job-module' pull_request refs/pull/1/mer
 expect $'image=false\ntargets=ci-resolver' pull_request refs/pull/1/merge scripts/ci-resolver.py tests/test_ci_resolver.py
 expect $'image=false\ntargets=untrusted-job' pull_request refs/pull/1/merge scripts/zcode-model.mjs tests/zcode-web-model.test.mjs
 expect $'image=false\ntargets=untrusted-job' pull_request refs/pull/1/merge scripts/untrusted-job.sh tests/untrusted-job.bats
+expect $'image=false\ntargets=untrusted-job' pull_request refs/pull/1/merge nix/zcode-job.nix scripts/zcode-job.sh tests/zcode-job.bats
 expect $'image=true\ntargets=agent-cli,agent-dispatch,agent-cli-spool,ci-resolver,untrusted-job,untrusted-job-module,sandbox-contract,agent-image' pull_request refs/pull/1/merge flake.nix
 expect $'image=false\ntargets=' pull_request refs/pull/1/merge .github/workflows/build-image.yml scripts/ci-check-scope.sh tests/ci-check-scope.sh
 expect $'image=false\ntargets=' pull_request refs/pull/1/merge README.md
