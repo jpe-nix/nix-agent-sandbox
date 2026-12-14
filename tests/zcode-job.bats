@@ -406,6 +406,23 @@ sanitized_git_env=$'GIT_TERMINAL_PROMPT=0\nGIT_ASKPASS=/bin/false\nGIT_CONFIG_GL
   [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'start zcode dryvist/example Review\nstatus %s\nstatus %s' "$JOB" "$JOB")" ]
 }
 
+@test "retrying keeps the start wait loop polling without a second client start" {
+  unset ZCODE_JOB_JSON
+  export ZCODE_JOB_WAIT=10
+  jq -n --arg job "$JOB" '{job: $job, tool: "zcode", repo: "dryvist/example",
+    state: "starting", duration: 0, pr: ""}' >"$STUB_DIR/response.json"
+  mkdir -p "$STUB_DIR/replies"
+  jq -n --arg job "$JOB" '{job: $job, tool: "zcode", repo: "dryvist/example",
+    state: "retrying", duration: 5, pr: "", reason: "exit 76"}' >"$STUB_DIR/replies/2"
+  jq -n --arg job "$JOB" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "succeeded", duration: 9, pr: ""}' >"$STUB_DIR/replies/3"
+  run client start dryvist/example Review
+  [ "$status" -eq 0 ]
+  [ "$output" = "DONE|$JOB|no-pr" ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = \
+    "$(printf 'start zcode dryvist/example Review\nstatus %s\nstatus %s' "$JOB" "$JOB")" ]
+}
+
 @test "a failed server fallback does not trigger a second client retry" {
   unset ZCODE_JOB_JSON
   jq -n --arg job "$JOB" '{job: $job, tool: "zcode", repo: "dryvist/example",

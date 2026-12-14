@@ -1111,8 +1111,45 @@ patch_ready_for_guard() {
   echo "workflow paths need a trusted publisher" >"$rdir/reason"
 }
 
-# finalize <id> <run>: settle a run's terminal state once, remove its
-# container (the volume stays for `continue`), and post the result.
+# fallback_eligible <id> <run> <exit-code>: true when a rate-limited first
+# zcode batch run gets one same-job retry; sets FALLBACK_TOOL.
+fallback_eligible() {
+  local id=$1 run=$2 code=$3 fallback_tool
+  FALLBACK_TOOL=""
+  [ "$run" = 1 ] && [ "$code" = 76 ] || return 1
+  [ "$(job_get "$id" .tty)" = false ] || return 1
+  [ "$(job_get "$id" '(.mode // "start")')" = start ] || return 1
+  [ "$(job_get "$id" .tool)" = zcode ] || return 1
+  [ -z "$(job_get "$id" '.fallback_from // empty')" ] || return 1
+  [ -f "$STATE_DIR/$id/runs/1/prompt" ] || return 1
+  fallback_tool=${AGENT_DISPATCH_FALLBACK_TOOL-qwen-code}
+  [ -n "$fallback_tool" ] && valid_tool "$fallback_tool" || return 1
+  jq -e --arg t "$fallback_tool" '.[$t].batchCapable == true' \
+    <<<"$AGENT_TASK_PROFILES" >/dev/null || return 1
+  FALLBACK_TOOL=$fallback_tool
+}
+
+# fallback_not_started <id> <run> <token> <detail>: settle a fallback that
+# never launched as failed and post the result once.
+fallback_not_started() {
+  local id=$1 run=$2 tok=$3 detail=$4 rdir now
+  rdir="$STATE_DIR/$id/runs/$run"
+  if [ ! -d "$rdir" ]; then
+    run=1
+    rdir="$STATE_DIR/$id/runs/1"
+  fi
+  mkdir -p "$rdir/final"
+  now=$(date +%s)
+  [ -f "$rdir/started" ] || echo "$now" >"$rdir/started"
+  echo "fallback did not start: $detail" >"$rdir/reason"
+  echo "$now" >"$rdir/ended"
+  echo failed >"$rdir/state"
+  rm -f "$STATE_DIR/$id/runs/1/prompt"
+  job_json "$id" | jq -c 'del(.output)' >>"$STATE_DIR/jobs.jsonl" || true
+  notify "$id" "$run" "$tok" ||
+    echo "agent-dispatch: $id: result notification incomplete" >&2
+}
+
 redact_log_values() {
   local line value
   while IFS= read -r line || [ -n "$line" ]; do
@@ -1125,8 +1162,10 @@ redact_log_values() {
   done
 }
 
+# finalize <id> <run>: settle a run's terminal state once, remove its
+# container (the volume stays for `continue`), and post the result.
 finalize() {
-  local id=$1 run=$2 tok=${3:-} rdir="$STATE_DIR/$1/runs/$2" state cid code pr mode
+  local id=$1 run=$2 tok=${3:-} rdir="$STATE_DIR/$1/runs/$2" state cid code pr mode reason
   mkdir "$rdir/final" 2>/dev/null || return 0
   if [ "${#JOB_REDACT_VALUES[@]}" -eq 0 ] && [ -f "$rdir/redact-values" ]; then
     mapfile -t JOB_REDACT_VALUES <"$rdir/redact-values"
@@ -1166,6 +1205,13 @@ finalize() {
   else
     state=failed
     echo "exit ${code:-unknown}" >"$rdir/reason"
+    if fallback_eligible "$id" "$run" "$code"; then state=retrying; fi
+  fi
+  if [ "$state" = failed ] && [ "$run" -gt 1 ] &&
+    [ "$(job_get "$id" '.fallback_from // empty')" = zcode ] &&
+    [ "$(cat "$rdir/state" 2>/dev/null || true)" != running ]; then
+    reason=$(cat "$rdir/reason" 2>/dev/null || echo "launch failed")
+    echo "fallback did not start: $reason" >"$rdir/reason"
   fi
   if [ -n "$cid" ]; then
     if [ "$mode" != fix ] && [ -n "$(job_get "$id" .repo)" ]; then
@@ -1198,7 +1244,7 @@ finalize() {
   # before the state file, which is the signal that the run has settled.
   job_json "$id" | jq -c --arg state "$state" 'del(.output) | .state = $state' >>"$STATE_DIR/jobs.jsonl" || true
   echo "$state" >"$rdir/state"
-  if [ -n "$tok" ]; then
+  if [ -n "$tok" ] && [ "$state" != retrying ]; then
     notify "$id" "$run" "$tok" || echo "agent-dispatch: $id: result notification incomplete" >&2
   fi
 }
@@ -1608,18 +1654,19 @@ job_loop() {
     if [ ! -d "$rdir/final" ] && [ -f "$rdir/cid" ]; then
       wait_run "$id" "$run" "$tok"
       [ "$JOB_ENDED" -eq 0 ] || break
-      if [ "$run" = 1 ] &&
-        [ "$(job_get "$id" .tty)" = false ] &&
-        [ "$(job_get "$id" '(.mode // "start")')" = start ] &&
-        [ "$(job_get "$id" .tool)" = zcode ] &&
-        [ -z "$(job_get "$id" '.fallback_from // empty')" ] &&
-        [ "$(cat "$rdir/state" 2>/dev/null || true)" = failed ] &&
-        [ "$(cat "$rdir/reason" 2>/dev/null || true)" = 'exit 76' ]; then
-        fallback_tool=${AGENT_DISPATCH_FALLBACK_TOOL-qwen-code}
-        if [ -n "$fallback_tool" ] && valid_tool "$fallback_tool" &&
-          jq -e --arg t "$fallback_tool" '.[$t].batchCapable == true' \
-            <<<"$AGENT_TASK_PROFILES" >/dev/null &&
-          [ -f "$rdir/prompt" ]; then
+      if [ "$(cat "$rdir/state" 2>/dev/null || true)" = retrying ]; then
+        if fallback_eligible "$id" "$run" "$(cat "$rdir/exit" 2>/dev/null || true)"; then
+          fallback_tool=$FALLBACK_TOOL
+          if [ -e "$rdir/cancel" ]; then
+            echo "cancelled before fallback start" >"$rdir/reason"
+            date +%s >"$rdir/ended"
+            echo cancelled >"$rdir/state"
+            job_json "$id" | jq -c 'del(.output)' >>"$STATE_DIR/jobs.jsonl" || true
+            notify "$id" "$run" "$tok" ||
+              echo "agent-dispatch: $id: result notification incomplete" >&2
+            rm -f "$rdir/prompt"
+            break
+          fi
           prompt=$(cat "$rdir/prompt"; printf '.')
           prompt=${prompt%.}
           next=$((run + 1))
@@ -1627,18 +1674,26 @@ job_loop() {
             if jq --arg tool "$fallback_tool" \
               '.tool = $tool | .fallback_from = "zcode"' \
               "$STATE_DIR/$id/job.json" >"$STATE_DIR/$id/job.json.tmp" &&
-              chmod 600 "$STATE_DIR/$id/job.json.tmp"; then
-              if mv "$STATE_DIR/$id/job.json.tmp" "$STATE_DIR/$id/job.json"; then
-                rm -f "$rdir/prompt"
-                echo "agent-dispatch: $id: retrying zcode with $fallback_tool" >&2
-                run=$next
-                run_job "$id" "$run" "$prompt" "$tok" || true
-                continue
+              chmod 600 "$STATE_DIR/$id/job.json.tmp" &&
+              mv "$STATE_DIR/$id/job.json.tmp" "$STATE_DIR/$id/job.json"; then
+              rm -f "$rdir/prompt"
+              echo "agent-dispatch: $id: retrying zcode with $fallback_tool" >&2
+              run=$next
+              if ! run_job "$id" "$run" "$prompt" "$tok" &&
+                [ ! -d "$STATE_DIR/$id/runs/$run/final" ]; then
+                fallback_not_started "$id" "$run" "$tok" "dispatcher refused the fallback run"
               fi
+              continue
             fi
             rm -f "$STATE_DIR/$id/job.json.tmp"
             rmdir "$STATE_DIR/$id/runs/$next" 2>/dev/null || true
+            fallback_not_started "$id" "$next" "$tok" "job metadata update failed"
+          else
+            fallback_not_started "$id" "$next" "$tok" "fallback run directory could not be created"
           fi
+          run=$(latest_run "$id")
+        else
+          fallback_not_started "$id" "$run" "$tok" "fallback eligibility was lost before start"
         fi
       fi
       rm -f "$STATE_DIR/$id/runs/1/prompt"
@@ -1866,6 +1921,11 @@ cmd_continue() {
     echo "agent-dispatch: job is still running" >&2
     exit 1
   }
+  if [ "$(cat "$dir/runs/$last/state" 2>/dev/null || true)" = retrying ]; then
+    job_json "$id"
+    echo "agent-dispatch: job is still running" >&2
+    exit 1
+  fi
   manager_pid=$(cat "$dir/manager/pid" 2>/dev/null || true)
   if [[ ! $manager_pid =~ ^[0-9]+$ ]] || ! kill -0 "$manager_pid" 2>/dev/null; then
     refuse "job token is unavailable; start a new job"
@@ -1897,10 +1957,11 @@ cmd_continue() {
 }
 
 cmd_cancel() {
-  local id=$1 rdir cid
+  local id=$1 rdir cid state
   job_exists "$id"
   rdir="$STATE_DIR/$id/runs/$(latest_run "$id")"
-  [ ! -d "$rdir/final" ] || {
+  state=$(cat "$rdir/state" 2>/dev/null || true)
+  [ ! -d "$rdir/final" ] || [ "$state" = retrying ] || {
     job_json "$id"
     echo "agent-dispatch: job is not running" >&2
     exit 1
@@ -1952,8 +2013,29 @@ cmd_refresh() {
         docker inspect -f '{{.State.ExitCode}}' "$cid" >"$rdir/exit" 2>/dev/null || rm -f "$rdir/exit"
       fi
       finalize "$id" "${rdir##*/}"
+      if [ "$(cat "$rdir/state" 2>/dev/null || true)" = retrying ]; then
+        manager_pid=$(cat "$dir/manager/pid" 2>/dev/null || true)
+        if [[ ! $manager_pid =~ ^[0-9]+$ ]] || ! kill -0 "$manager_pid" 2>/dev/null; then
+          echo "fallback did not start: job manager unavailable after retrying" >"$rdir/reason"
+          echo failed >"$rdir/state"
+          job_json "$id" | jq -c 'del(.output)' >>"$STATE_DIR/jobs.jsonl" || true
+        fi
+      fi
       settled+=("$id")
     else
+      if [ "$(cat "$rdir/state" 2>/dev/null || true)" = retrying ]; then
+        manager_pid=$(cat "$dir/manager/pid" 2>/dev/null || true)
+        if [[ $manager_pid =~ ^[0-9]+$ ]] && kill -0 "$manager_pid" 2>/dev/null; then
+          continue
+        fi
+        # The manager owns the in-memory job token. Refresh cannot notify after
+        # that process exits, so settle the stale retry instead of pruning it.
+        echo "fallback did not start: job manager unavailable after retrying" >"$rdir/reason"
+        echo failed >"$rdir/state"
+        job_json "$id" | jq -c 'del(.output)' >>"$STATE_DIR/jobs.jsonl" || true
+        settled+=("$id")
+        continue
+      fi
       ended=$(cat "$rdir/ended" 2>/dev/null || echo "$now")
       if [ $((now - ended)) -ge "$keep" ]; then
         : >"$dir/end"

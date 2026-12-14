@@ -30,7 +30,8 @@ setup() {
   unset STUB_FIX_DIR STUB_FIX_CONTAINERS STUB_FIX_RUNNING_COUNT STUB_FIX_BRANCH_EXISTS \
     STUB_CONTENTS_404 STUB_BASE_CONTENT STUB_BASE_TOO_LARGE STUB_HEAD_MOVED STUB_DEFAULT_BRANCH \
     STUB_FIX_PR_URL STUB_DOCKER_LOG_FILE STUB_EXIT STUB_SCOPE_REPO \
-    STUB_EXIT_SEQUENCE STUB_NTFY_COUNT AGENT_DISPATCH_FALLBACK_TOOL \
+    STUB_EXIT_SEQUENCE STUB_NTFY_COUNT STUB_EXPECT_RETRYING STUB_CREATE_FAIL_ON \
+    AGENT_DISPATCH_FALLBACK_TOOL \
     STUB_PR_CREATE_FAIL STUB_PR_DRAFT STUB_PR_VIEW_FAIL STUB_PR_VIEW_EMPTY_URL \
     STUB_PR_AUTO_MERGE STUB_PR_READY_FAIL STUB_PR_MERGE_FAIL STUB_PR_LIST_JSON \
     STUB_PROPERTY_VALUE STUB_PROPERTY_MISSING \
@@ -1092,9 +1093,9 @@ run_state() {
 
 renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok1' "$STUB_DIR/calls.log" || true; }
 
-@test "batch zcode exit 76 retries qwen-code once in the same job with the original prompt" {
+@test "batch zcode exit 76 retries qwen-code once after retrying with the original prompt" {
   local id prompt='original batch prompt'
-  export STUB_EXIT_SEQUENCE=76,0 STUB_NTFY_COUNT=2
+  export STUB_EXIT_SEQUENCE=76,0 STUB_NTFY_COUNT=1 STUB_EXPECT_RETRYING=1
   run --separate-stderr dispatch start zcode dryvist/nix-ai "$prompt"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
@@ -1104,6 +1105,9 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   [ "$(jq -r .fallback_from <<<"$output")" = zcode ]
   [ "$(jq -r .state <<<"$output")" = succeeded ]
   [ "$(jq -r .runs <<<"$output")" -eq 2 ]
+  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state")" = retrying ]
+  [ "$(cat "$STUB_DIR/run1-state-before-fallback")" = retrying ]
+  [ "$(cat "$STUB_DIR/ntfy-count.$id")" -eq 1 ]
   jq -e '.tool == "qwen-code" and .fallback_from == "zcode"' \
     "$AGENT_DISPATCH_STATE_DIR/$id/job.json" >/dev/null
   [ ! -e "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/prompt" ]
@@ -1121,7 +1125,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
 
 @test "a failed qwen-code fallback ends the job without a third run" {
   local id
-  export STUB_EXIT_SEQUENCE=76,76 STUB_NTFY_COUNT=2
+  export STUB_EXIT_SEQUENCE=76,76 STUB_NTFY_COUNT=1
   run --separate-stderr dispatch start zcode dryvist/nix-ai "retry this prompt"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
@@ -1133,6 +1137,21 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   [ "$(jq -r .runs <<<"$output")" -eq 2 ]
   [ -f "$STUB_DIR/create.2" ]
   [ ! -e "$STUB_DIR/create.3" ]
+  [ "$(cat "$STUB_DIR/ntfy-count.$id")" -eq 1 ]
+}
+
+@test "a fallback that cannot start ends failed with one notification" {
+  local id
+  export STUB_EXIT_SEQUENCE=76,0 STUB_NTFY_COUNT=1 STUB_CREATE_FAIL_ON=2
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "retry this prompt"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = "fallback did not start: container create failed" ]
+  [ "$(jq -r .runs <<<"$output")" -eq 2 ]
+  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/state")" = failed ]
+  [ "$(cat "$STUB_DIR/ntfy-count.$id")" -eq 1 ]
 }
 
 @test "exit 1 does not trigger the server fallback" {

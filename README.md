@@ -71,11 +71,13 @@ sets the wait in seconds (default 240, clamped to 1–290); a timeout prints
 `FAIL|<job-id>|timeout` and leaves the job running. When a `zcode` job fails
 rate-limited (`exit 76`), the client retries once with
 `ZCODE_JOB_FALLBACK_TOOL` (default `qwen-code`) for the same repository and
-prompt, and the replacement job id appears in every later line. The server also
-retries a batch job once inside the same job with
+prompt, and the replacement job id appears in every later line. The server
+reports `retrying` while it starts a batch fallback, then retries the job once
+inside the same job with
 `AGENT_DISPATCH_FALLBACK_TOOL` (default `qwen-code`; empty disables), so the job
-id stays the same. Setting `ZCODE_JOB_FALLBACK_TOOL` empty disables the client
-fallback. `ZCODE_JOB_JSON=1` returns the immediate JSON response instead. Other
+id stays the same and the client keeps waiting. Setting
+`ZCODE_JOB_FALLBACK_TOOL` empty disables the client fallback.
+`ZCODE_JOB_JSON=1` returns the immediate JSON response instead. Other
 commands print JSON. `result`
 requires a terminal job and includes `job`, `tool`, `repo`, `state`, `pr`, and
 `duration`. Server-fallback results also include

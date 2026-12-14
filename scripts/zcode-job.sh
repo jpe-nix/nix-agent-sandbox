@@ -143,7 +143,7 @@ request() {
   jq -e --arg id "$id" '(.job | type == "string" and test("^j-[0-9a-f]{16}$")) and
     ($id == "" or .job == $id) and (.tool | type == "string") and
     (.repo | type == "string") and
-    (.state | IN("starting", "running", "cancelling", "succeeded", "patch-ready", "failed", "cancelled", "timeout")) and
+    (.state | IN("starting", "running", "cancelling", "retrying", "succeeded", "patch-ready", "failed", "cancelled", "timeout")) and
     (.output == null or (.output | type == "string")) and
     (.reason == null or (.reason | type == "string")) and
     (.duration | type == "number" and . >= 0 and floor == .) and
@@ -274,12 +274,15 @@ if { [ "$verb" = start ] || [ "$verb" = continue ]; } && [ "${ZCODE_JOB_JSON:-0}
       patch-ready)
         printf 'PATCH_READY|%s|no-pr\n' "$id"
         exit 0 ;;
+      retrying)
+        # The dispatcher is starting its same-job fallback.
+        ;;
       failed | cancelled | timeout)
         reason=$(jq -r '.reason // empty' <<<"$response")
         if [ "$verb" = start ] && [ "$requested_tool" = zcode ] &&
           [ "$state" = failed ] && [ "$reason" = "exit 76" ] &&
           [ "$fallback_done" = 0 ] && [ -n "$fallback_tool" ] &&
-          [ -z "$(jq -r '.fallback_from // empty' <<<"$response")" ]; then
+          jq -e '.fallback_from == null' <<<"$response" >/dev/null; then
           fallback_done=1
           old_id=$id
           requested_tool=$fallback_tool

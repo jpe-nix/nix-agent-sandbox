@@ -27,7 +27,15 @@ case "$1" in
     ;;
   create)
     shift
-    printf '%s\n' "$@" >"$STUB_DIR/create.$(next create)"
+    create_n=$(next create)
+    printf '%s\n' "$@" >"$STUB_DIR/create.$create_n"
+    if [ "$create_n" = 2 ] && [ "${STUB_EXPECT_RETRYING:-}" = 1 ]; then
+      for job_dir in "$AGENT_DISPATCH_STATE_DIR"/j-*; do
+        [ -d "$job_dir" ] || continue
+        cat "$job_dir/runs/1/state" >"$STUB_DIR/run1-state-before-fallback"
+      done
+    fi
+    [ "${STUB_CREATE_FAIL_ON:-}" != "$create_n" ] || exit 1
     echo "${STUB_CID:-cid0123}"
     ;;
   cp)
