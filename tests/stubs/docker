@@ -27,8 +27,29 @@ case "$1" in
     ;;
   create)
     shift
-    printf '%s\n' "$@" >"$STUB_DIR/create.$(next create)"
+    create_n=$(next create)
+    printf '%s\n' "$@" >"$STUB_DIR/create.$create_n"
+    if [ "$create_n" = 2 ] && [ "${STUB_EXPECT_RETRYING:-}" = 1 ]; then
+      for job_dir in "$AGENT_DISPATCH_STATE_DIR"/j-*; do
+        [ -d "$job_dir" ] || continue
+        cat "$job_dir/runs/1/state" >"$STUB_DIR/run1-state-before-fallback"
+      done
+    fi
+    if [ "${STUB_CANCEL_ON_CREATE:-}" = "$create_n" ]; then
+      for job_dir in "$AGENT_DISPATCH_STATE_DIR"/j-*; do
+        [ -d "$job_dir/runs/$create_n" ] && : >"$job_dir/runs/$create_n/cancel"
+      done
+    fi
+    [ "${STUB_CREATE_FAIL_ON:-}" != "$create_n" ] || exit 1
     echo "${STUB_CID:-cid0123}"
+    ;;
+  start)
+    start_n=$(next start)
+    if [ "${STUB_CANCEL_ON_START:-}" = "$start_n" ]; then
+      for job_dir in "$AGENT_DISPATCH_STATE_DIR"/j-*; do
+        if [ -d "$job_dir/runs/$start_n" ]; then : >"$job_dir/runs/$start_n/cancel"; fi
+      done
+    fi
     ;;
   cp)
     if [ "$2" = - ]; then
@@ -50,8 +71,14 @@ case "$1" in
   wait)
     # The container exits on wait call number STUB_WAIT_CALLS (default 1);
     # earlier calls block until the dispatcher's slice timeout kills them.
-    if [ "$(next wait)" -lt "${STUB_WAIT_CALLS:-1}" ]; then exec sleep 60; fi
-    echo "${STUB_EXIT:-0}"
+    wait_n=$(next wait)
+    if [ "$wait_n" -lt "${STUB_WAIT_CALLS:-1}" ]; then exec sleep 60; fi
+    if [ -n "${STUB_EXIT_SEQUENCE:-}" ]; then
+      IFS=, read -r -a exit_codes <<<"$STUB_EXIT_SEQUENCE"
+      echo "${exit_codes[$((wait_n - 1))]:-${STUB_EXIT:-0}}"
+    else
+      echo "${STUB_EXIT:-0}"
+    fi
     ;;
   logs)
     [ "$2" = --tail ] || exit 125

@@ -30,6 +30,8 @@ setup() {
   unset STUB_FIX_DIR STUB_FIX_CONTAINERS STUB_FIX_RUNNING_COUNT STUB_FIX_BRANCH_EXISTS \
     STUB_CONTENTS_404 STUB_BASE_CONTENT STUB_BASE_TOO_LARGE STUB_HEAD_MOVED STUB_DEFAULT_BRANCH \
     STUB_FIX_PR_URL STUB_DOCKER_LOG_FILE STUB_EXIT STUB_SCOPE_REPO \
+    STUB_EXIT_SEQUENCE STUB_NTFY_COUNT STUB_EXPECT_RETRYING STUB_CREATE_FAIL_ON STUB_CANCEL_ON_CREATE STUB_CANCEL_ON_START \
+    AGENT_DISPATCH_FALLBACK_TOOL \
     STUB_PR_CREATE_FAIL STUB_PR_DRAFT STUB_PR_VIEW_FAIL STUB_PR_VIEW_EMPTY_URL \
     STUB_PR_AUTO_MERGE STUB_PR_READY_FAIL STUB_PR_MERGE_FAIL STUB_PR_LIST_JSON \
     STUB_PROPERTY_VALUE STUB_PROPERTY_MISSING \
@@ -1091,6 +1093,173 @@ run_state() {
 
 renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok1' "$STUB_DIR/calls.log" || true; }
 
+@test "batch zcode exit 76 retries qwen-code once after retrying with the original prompt" {
+  local id prompt='original batch prompt'
+  export STUB_EXIT_SEQUENCE=76,0 STUB_NTFY_COUNT=1 STUB_EXPECT_RETRYING=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "$prompt"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = qwen-code ]
+  [ "$(jq -r .fallback_from <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = succeeded ]
+  [ "$(jq -r .runs <<<"$output")" -eq 2 ]
+  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state")" = retrying ]
+  [ "$(cat "$STUB_DIR/run1-state-before-fallback")" = retrying ]
+  [ -f "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/started" ]
+  [ "$(cat "$STUB_DIR/ntfy-count.$id")" -eq 1 ]
+  jq -e '.tool == "qwen-code" and .fallback_from == "zcode"' \
+    "$AGENT_DISPATCH_STATE_DIR/$id/job.json" >/dev/null
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/prompt" ]
+  create_args 2
+  has_pair -e AGENT_TOOL=qwen-code
+  [ "$(tar -xOf "$STUB_DIR/cp.2.tar" .agent-prompt)" = "$prompt" ]
+  grep -qF "agent-dispatch: $id: retrying zcode with qwen-code" \
+    "$AGENT_DISPATCH_STATE_DIR/$id/dispatch.log"
+
+  local rec
+  rec=$(http_rec "POST https://ntfy.test/ai-jobs")
+  grep -qx 'tool: qwen-code' "$rec.body"
+  grep -qx 'fallback_from: zcode' "$rec.body"
+}
+
+@test "a failed qwen-code fallback ends the job without a third run" {
+  local id
+  export STUB_EXIT_SEQUENCE=76,76 STUB_NTFY_COUNT=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "retry this prompt"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = qwen-code ]
+  [ "$(jq -r .fallback_from <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = 'exit 76' ]
+  [ "$(jq -r .runs <<<"$output")" -eq 2 ]
+  [ -f "$STUB_DIR/create.2" ]
+  [ ! -e "$STUB_DIR/create.3" ]
+  [ "$(cat "$STUB_DIR/ntfy-count.$id")" -eq 1 ]
+}
+
+@test "a fallback that cannot start ends failed with one notification" {
+  local id
+  export STUB_EXIT_SEQUENCE=76,0 STUB_NTFY_COUNT=1 STUB_CREATE_FAIL_ON=2
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "retry this prompt"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = "fallback did not start: container create failed" ]
+  [ "$(jq -r .runs <<<"$output")" -eq 2 ]
+  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/state")" = failed ]
+  [ "$(cat "$STUB_DIR/ntfy-count.$id")" -eq 1 ]
+}
+
+@test "a cancel before the container starts settles the run without starting it" {
+  local id
+  export STUB_CANCEL_ON_CREATE=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "cancel me"
+  id=$(jq -r .job <<<"$output")
+  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state")" = cancelled ]
+  run ! grep -q '^docker start' "$STUB_DIR/argv.log"
+  grep -qx "docker rm -f cid0123" "$STUB_DIR/argv.log"
+}
+
+@test "a cancel that lands during docker start kills the started container" {
+  local id i
+  export STUB_CANCEL_ON_START=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "cancel me"
+  id=$(jq -r .job <<<"$output")
+  for ((i = 0; i < 250; i++)); do
+    [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state" 2>/dev/null)" = cancelled ] && break
+    sleep 0.02
+  done
+  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state")" = cancelled ]
+  grep -qx "docker kill cid0123" "$STUB_DIR/argv.log"
+}
+
+@test "a cancel during fallback setup keeps the fallback container from starting" {
+  local id i
+  export STUB_EXIT_SEQUENCE=76,0 STUB_NTFY_COUNT=1 STUB_CANCEL_ON_CREATE=2
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "retry this prompt"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  for ((i = 0; i < 250; i++)); do
+    [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/state" 2>/dev/null)" = cancelled ] && break
+    sleep 0.02
+  done
+  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/state")" = cancelled ]
+  [ "$(grep -c '^docker start' "$STUB_DIR/argv.log")" -eq 1 ]
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/prompt" ]
+}
+
+@test "exit 1 does not trigger the server fallback" {
+  local id
+  export STUB_EXIT=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = 'exit 1' ]
+  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
+  [ ! -e "$STUB_DIR/create.2" ]
+}
+
+@test "a non-zcode batch tool does not trigger the server fallback" {
+  local id
+  export STUB_EXIT=76
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = qwen-code ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = 'exit 76' ]
+  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
+  [ ! -e "$STUB_DIR/create.2" ]
+}
+
+@test "an empty server fallback tool disables the retry" {
+  local id
+  export AGENT_DISPATCH_FALLBACK_TOOL= STUB_EXIT=76
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = 'exit 76' ]
+  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
+  [ ! -e "$STUB_DIR/create.2" ]
+}
+
+@test "an invalid server fallback tool does not retry" {
+  local id
+  export AGENT_DISPATCH_FALLBACK_TOOL=unknown-tool STUB_EXIT=76
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = 'exit 76' ]
+  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
+  [ ! -e "$STUB_DIR/create.2" ]
+}
+
+@test "batch start stores its original prompt with mode 600" {
+  local id path
+  export STUB_NO_WAITER=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "private prompt text"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  path="$AGENT_DISPATCH_STATE_DIR/$id/runs/1/prompt"
+  [ "$(cat "$path")" = "private prompt text" ]
+  [ "$(find "$path" -perm 600 -print)" = "$path" ]
+}
+
 # Waits are slices of half the login TTL: STUB_LEASE=4 gives 2 s slices, and
 # the container exits on wait call STUB_WAIT_CALLS.
 @test "the login token is renewed every half TTL while the container runs" {
@@ -1278,6 +1447,20 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   [ "$(ls -l "$result" | cut -c2-10)" = rw------- ]
 }
 
+@test "cancel accepts a run mid-finalize and refuses a settled run" {
+  local id
+  export STUB_NO_WAITER=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  id=$(jq -r .job <<<"$output")
+  mkdir "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/final"
+  run --separate-stderr dispatch cancel "$id"
+  [ "$status" -eq 0 ]
+  [ -e "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/cancel" ]
+  echo failed >"$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state"
+  run --separate-stderr dispatch cancel "$id"
+  [ "$status" -eq 1 ]
+}
+
 @test "cancel kills a running job; refresh settles it as cancelled" {
   local id rec
   export STUB_NO_WAITER=1
@@ -1308,16 +1491,91 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   grep -qx "docker rm -f cid0123" "$STUB_DIR/argv.log"
 }
 
+@test "refresh settles a container that was created but never started once past the launch cutoff" {
+  local id=j-0123456789abcdef rdir
+  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/2"
+  mkdir -p "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/final" "$rdir"
+  printf '{"job":"%s","tool":"qwen-code","repo":"dryvist/nix-ai","tty":false,"fallback_from":"zcode"}\n' "$id" \
+    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
+  echo retrying >"$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state"
+  echo cid0123 >"$rdir/cid"
+  echo starting >"$rdir/state"
+  date +%s >"$rdir/started"
+  export STUB_STATUS=created
+
+  run --separate-stderr dispatch refresh
+  [ "$(jq -c .settled <<<"$output")" = "[]" ]
+  [ "$(cat "$rdir/state")" = starting ]
+
+  echo $(($(date +%s) - 700)) >"$rdir/started"
+  run --separate-stderr dispatch refresh
+  [ "$(jq -c .settled <<<"$output")" = "[\"$id\"]" ]
+  [ "$(cat "$rdir/state")" = failed ]
+  [ "$(cat "$rdir/reason")" = "fallback did not start: launch interrupted" ]
+  grep -qx "docker rm -f cid0123" "$STUB_DIR/argv.log"
+}
+
+@test "refresh keeps retrying run with no manager pid inside the start grace" {
+  local id=j-0123456789abcdef rdir
+  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
+  mkdir -p "$rdir/final"
+  printf '{"job":"%s","tool":"zcode","repo":"dryvist/nix-ai"}\n' "$id" \
+    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
+  echo retrying >"$rdir/state"
+  date +%s >"$rdir/ended"
+
+  run --separate-stderr dispatch refresh
+  [ "$status" -eq 0 ]
+  [ "$(cat "$rdir/state")" = retrying ]
+  [ "$(jq --arg id "$id" '[.settled[] | select(. == $id)] | length' <<<"$output")" -eq 0 ]
+}
+
+@test "continue waits for the run state, not only the final marker" {
+  local id=j-0123456789abcdef rdir state
+  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
+  mkdir -p "$rdir/final"
+  printf '{"job":"%s","tool":"zcode","repo":"dryvist/nix-ai","tty":false}\n' "$id" \
+    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
+  for state in running retrying; do
+    echo "$state" >"$rdir/state"
+    run --separate-stderr dispatch continue "$id" "next step"
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "agent-dispatch: job is still running" ]
+    [ ! -e "$AGENT_DISPATCH_STATE_DIR/$id/runs/2" ]
+  done
+}
+
+@test "refresh fails retrying run when its manager pid is dead" {
+  local id=j-0123456789abcdef rdir dead_pid
+  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
+  mkdir -p "$rdir/final" "$AGENT_DISPATCH_STATE_DIR/$id/manager"
+  printf '{"job":"%s","tool":"zcode","repo":"dryvist/nix-ai"}\n' "$id" \
+    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
+  echo retrying >"$rdir/state"
+  date +%s >"$rdir/ended"
+  printf '%s' 'original prompt' >"$rdir/prompt"
+  dead_pid=$(bash -c 'echo $$')
+  printf '%s\n' "$dead_pid" >"$AGENT_DISPATCH_STATE_DIR/$id/manager/pid"
+
+  run --separate-stderr dispatch refresh
+  [ "$status" -eq 0 ]
+  [ "$(cat "$rdir/state")" = failed ]
+  [ "$(cat "$rdir/reason")" = "fallback did not start: job manager unavailable after retrying" ]
+  [ ! -e "$rdir/prompt" ]
+  [ "$(jq --arg id "$id" '[.settled[] | select(. == $id)] | length' <<<"$output")" -eq 1 ]
+}
+
 @test "continue reuses the job token and workspace without another login" {
   local id waiter i
   export STUB_KEEP_WAITER=1 AGENT_DISPATCH_NTFY_JOBS=1
   run --separate-stderr dispatch start zcode dryvist/nix-ai "first"
   id=$(jq -r .job <<<"$output")
-  for ((i = 0; i < 100; i++)); do
-    [ -d "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/final" ] && break
+  # finalize writes the state file last, so wait for it rather than final/.
+  for ((i = 0; i < 250; i++)); do
+    [[ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state" 2>/dev/null)" =~ ^(succeeded|patch-ready)$ ]] && break
     sleep 0.02
   done
-  [ -d "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/final" ]
+  [[ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state")" =~ ^(succeeded|patch-ready)$ ]]
   run --separate-stderr ssh_cmd "continue $id now add tests"
   [ "$status" -eq 0 ]
   [ "$(jq -r .runs <<<"$output")" = 2 ]

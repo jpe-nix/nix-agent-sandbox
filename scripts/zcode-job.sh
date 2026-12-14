@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 export LC_ALL=C
 # Set before any use, so an inherited environment value cannot mark a job as submitted.
 submitted=0
@@ -94,7 +95,8 @@ verb="${1:-}"
 id=""
 
 request() {
-  local rc returned_tool stderr_file matched line reason
+  local rc returned_tool stderr_file matched line reason request_verb
+  request_verb=${1%% *}
   stderr_file=$(mktemp)
   if response=$(timeout "${request_timeout:-300}" "$ZCODE_JOB_SSH" -T -n -o BatchMode=yes -o ConnectTimeout=10 \
       -o ServerAliveInterval=15 -o ServerAliveCountMax=2 \
@@ -141,7 +143,7 @@ request() {
   jq -e --arg id "$id" '(.job | type == "string" and test("^j-[0-9a-f]{16}$")) and
     ($id == "" or .job == $id) and (.tool | type == "string") and
     (.repo | type == "string") and
-    (.state | IN("starting", "running", "cancelling", "succeeded", "patch-ready", "failed", "cancelled", "timeout")) and
+    (.state | IN("starting", "running", "cancelling", "retrying", "succeeded", "patch-ready", "failed", "cancelled", "timeout")) and
     (.output == null or (.output | type == "string")) and
     (.reason == null or (.reason | type == "string")) and
     (.duration | type == "number" and . >= 0 and floor == .) and
@@ -150,8 +152,10 @@ request() {
   tool_allowed "$returned_tool" || fail "Dispatcher tool is not supported" 1
   repo=$(jq -r '.repo' <<<"$response")
   allowed_repo "$repo" || fail "Dispatcher repository is not approved" 1
-  if [ "$verb" = start ]; then
+  if [ "$request_verb" = start ]; then
+    # The server may already have moved a rate-limited zcode job to its fallback tool.
     [ "$returned_tool" = "$requested_tool" ] ||
+      { [ "$requested_tool" = zcode ] && jq -e '.fallback_from == "zcode"' <<<"$response" >/dev/null; } ||
       fail "Dispatcher returned a different tool" 1
     [ "${repo,,}" = "${requested_repo,,}" ] ||
       fail "Dispatcher returned a different repository" 1
@@ -163,7 +167,7 @@ request() {
       fail "Invalid dispatcher PR URL" 1
   fi
   response=$(jq -c '{job, tool, repo, state, pr, duration, runs, reason,
-    output: (.output // "")}' <<<"$response")
+    fallback_from: (.fallback_from // null), output: (.output // "")}' <<<"$response")
   if [ "$rc" -ne 0 ]; then
     if [ "${ZCODE_JOB_JSON:-0}" != 1 ] && { [ "$verb" = start ] || [ "$verb" = continue ]; }; then
       id=$(jq -r '.job' <<<"$response")
@@ -220,6 +224,7 @@ case "$verb" in
       jq -e '.state | IN("succeeded", "patch-ready", "failed", "cancelled", "timeout")' \
         <<<"$response" >/dev/null || fail "Job has no terminal result" 1
       response=$(jq -c '. + {result: (["job: " + .job, "tool: " + .tool,
+        (if .fallback_from == null then empty else "fallback_from: " + .fallback_from end),
         "repo: " + .repo, "state: " + .state,
         "pr: " + (if .pr == "" then "none" else .pr end),
         "duration: " + (.duration | tostring) + "s",
@@ -271,11 +276,15 @@ if { [ "$verb" = start ] || [ "$verb" = continue ]; } && [ "${ZCODE_JOB_JSON:-0}
       patch-ready)
         printf 'PATCH_READY|%s|no-pr\n' "$id"
         exit 0 ;;
+      retrying)
+        # The dispatcher is starting its same-job fallback.
+        ;;
       failed | cancelled | timeout)
         reason=$(jq -r '.reason // empty' <<<"$response")
         if [ "$verb" = start ] && [ "$requested_tool" = zcode ] &&
           [ "$state" = failed ] && [ "$reason" = "exit 76" ] &&
-          [ "$fallback_done" = 0 ] && [ -n "$fallback_tool" ]; then
+          [ "$fallback_done" = 0 ] && [ -n "$fallback_tool" ] &&
+          jq -e '.fallback_from == null' <<<"$response" >/dev/null; then
           fallback_done=1
           old_id=$id
           requested_tool=$fallback_tool
