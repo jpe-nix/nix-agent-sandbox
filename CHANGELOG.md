@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.31.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.30.4...v1.31.0) (2026-12-14)
+
+
+### Features
+
+* **dispatch:** return workflow changes as a patch-ready diff ([#289](https://github.com/jpe-nix/nix-agent-sandbox/issues/289)) ([b711b01](https://github.com/jpe-nix/nix-agent-sandbox/commit/b711b0158b5fa393cdce32c89871c97ebf5a9082))
+
+
+### Bug Fixes
+
+* **zcode-job:** fall back to qwen-code when zcode is rate-limited ([#290](https://github.com/jpe-nix/nix-agent-sandbox/issues/290)) ([8260349](https://github.com/jpe-nix/nix-agent-sandbox/commit/8260349218d72f97339210fecffd37bd6c56cfc1))
+* **zcode:** give ZCode 4 a credential secret in headless containers ([#287](https://github.com/jpe-nix/nix-agent-sandbox/issues/287)) ([543792d](https://github.com/jpe-nix/nix-agent-sandbox/commit/543792dcf6e0a6b4303466a5c1258daf38aab456))
+
 ## [1.30.4](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.30.3...v1.30.4) (2026-12-12)
 
 
