@@ -68,8 +68,12 @@ zcode-job live
 `DONE|<job-id>|<pr-url-or-no-pr>`, `PATCH_READY|<job-id>|no-pr`, or
 `FAIL|<job-id>|<reason>`. `ZCODE_JOB_WAIT`
 sets the wait in seconds (default 240, clamped to 1–290); a timeout prints
-`FAIL|<job-id>|timeout` and leaves the job running. `ZCODE_JOB_JSON=1` returns
-the immediate JSON response instead. Other commands print JSON. `result`
+`FAIL|<job-id>|timeout` and leaves the job running. When a `zcode` job fails
+rate-limited (`exit 76`), `start` falls back once to `ZCODE_JOB_FALLBACK_TOOL`
+(default `qwen-code`) for the same repository and prompt, and the replacement
+job id appears in every later line. Setting `ZCODE_JOB_FALLBACK_TOOL` empty
+disables the fallback. `ZCODE_JOB_JSON=1` returns the immediate JSON response
+instead. Other commands print JSON. `result`
 requires a terminal job and includes the fixed six-line `job`, `tool`, `repo`,
 `state`, `pr`, and `duration` result. A `patch-ready` result appends its reason
 and complete leak-scanned unified diff; `status` and `result` exit successfully.
