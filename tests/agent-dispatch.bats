@@ -30,6 +30,7 @@ setup() {
   unset STUB_FIX_DIR STUB_FIX_CONTAINERS STUB_FIX_RUNNING_COUNT STUB_FIX_BRANCH_EXISTS \
     STUB_CONTENTS_404 STUB_BASE_CONTENT STUB_BASE_TOO_LARGE STUB_HEAD_MOVED STUB_DEFAULT_BRANCH \
     STUB_FIX_PR_URL STUB_DOCKER_LOG_FILE STUB_EXIT STUB_SCOPE_REPO \
+    STUB_EXIT_SEQUENCE STUB_NTFY_COUNT AGENT_DISPATCH_FALLBACK_TOOL \
     STUB_PR_CREATE_FAIL STUB_PR_DRAFT STUB_PR_VIEW_FAIL STUB_PR_VIEW_EMPTY_URL \
     STUB_PR_AUTO_MERGE STUB_PR_READY_FAIL STUB_PR_MERGE_FAIL STUB_PR_LIST_JSON \
     STUB_PROPERTY_VALUE STUB_PROPERTY_MISSING \
@@ -1090,6 +1091,116 @@ run_state() {
 }
 
 renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok1' "$STUB_DIR/calls.log" || true; }
+
+@test "batch zcode exit 76 retries qwen-code once in the same job with the original prompt" {
+  local id prompt='original batch prompt' start_stderr
+  export STUB_EXIT_SEQUENCE=76,0 STUB_NTFY_COUNT=2
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "$prompt"
+  [ "$status" -eq 0 ]
+  start_stderr=$stderr
+  id=$(jq -r .job <<<"$output")
+
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = qwen-code ]
+  [ "$(jq -r .fallback_from <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = succeeded ]
+  [ "$(jq -r .runs <<<"$output")" -eq 2 ]
+  jq -e '.tool == "qwen-code" and .fallback_from == "zcode"' \
+    "$AGENT_DISPATCH_STATE_DIR/$id/job.json" >/dev/null
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/prompt" ]
+  create_args 2
+  has_pair -e AGENT_TOOL=qwen-code
+  [ "$(tar -xOf "$STUB_DIR/cp.2.tar" .agent-prompt)" = "$prompt" ]
+  [[ $start_stderr == *"agent-dispatch: $id: retrying zcode with qwen-code"* ]]
+
+  local rec
+  rec=$(http_rec "POST https://ntfy.test/ai-jobs")
+  grep -qx 'tool: qwen-code' "$rec.body"
+  grep -qx 'fallback_from: zcode' "$rec.body"
+}
+
+@test "a failed qwen-code fallback ends the job without a third run" {
+  local id
+  export STUB_EXIT_SEQUENCE=76,76 STUB_NTFY_COUNT=2
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "retry this prompt"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = qwen-code ]
+  [ "$(jq -r .fallback_from <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = 'exit 76' ]
+  [ "$(jq -r .runs <<<"$output")" -eq 2 ]
+  [ -f "$STUB_DIR/create.2" ]
+  [ ! -e "$STUB_DIR/create.3" ]
+}
+
+@test "exit 1 does not trigger the server fallback" {
+  local id
+  export STUB_EXIT=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = 'exit 1' ]
+  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
+  [ ! -e "$STUB_DIR/create.2" ]
+}
+
+@test "a non-zcode batch tool does not trigger the server fallback" {
+  local id
+  export STUB_EXIT=76
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = qwen-code ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = 'exit 76' ]
+  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
+  [ ! -e "$STUB_DIR/create.2" ]
+}
+
+@test "an empty server fallback tool disables the retry" {
+  local id
+  export AGENT_DISPATCH_FALLBACK_TOOL= STUB_EXIT=76
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = 'exit 76' ]
+  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
+  [ ! -e "$STUB_DIR/create.2" ]
+}
+
+@test "an invalid server fallback tool does not retry" {
+  local id
+  export AGENT_DISPATCH_FALLBACK_TOOL=unknown-tool STUB_EXIT=76
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = 'exit 76' ]
+  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
+  [ ! -e "$STUB_DIR/create.2" ]
+}
+
+@test "batch start stores its original prompt with mode 600" {
+  local id path
+  export STUB_NO_WAITER=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "private prompt text"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  path="$AGENT_DISPATCH_STATE_DIR/$id/runs/1/prompt"
+  [ "$(cat "$path")" = "private prompt text" ]
+  [ "$(find "$path" -perm 600 -print)" = "$path" ]
+}
 
 # Waits are slices of half the login TTL: STUB_LEASE=4 gives 2 s slices, and
 # the container exits on wait call STUB_WAIT_CALLS.

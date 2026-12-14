@@ -391,6 +391,47 @@ sanitized_git_env=$'GIT_TERMINAL_PROMPT=0\nGIT_ASKPASS=/bin/false\nGIT_CONFIG_GL
   [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'start zcode dryvist/example Review\nstatus %s\nstart qwen-code dryvist/example Review\nstatus %s' "$old_id" "$new_id")" ]
 }
 
+@test "a server fallback continues under the same job id without a second client start" {
+  unset ZCODE_JOB_JSON
+  jq -n --arg job "$JOB" '{job: $job, tool: "zcode", repo: "dryvist/example",
+    state: "starting", duration: 0, pr: ""}' >"$STUB_DIR/response.json"
+  mkdir -p "$STUB_DIR/replies"
+  jq -n --arg job "$JOB" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "running", duration: 5, pr: "", fallback_from: "zcode"}' >"$STUB_DIR/replies/2"
+  jq -n --arg job "$JOB" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "succeeded", duration: 9, pr: "", fallback_from: "zcode"}' >"$STUB_DIR/replies/3"
+  run --separate-stderr client start dryvist/example Review
+  [ "$status" -eq 0 ]
+  [ "$output" = "DONE|$JOB|no-pr" ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'start zcode dryvist/example Review\nstatus %s\nstatus %s' "$JOB" "$JOB")" ]
+}
+
+@test "a failed server fallback does not trigger a second client retry" {
+  unset ZCODE_JOB_JSON
+  jq -n --arg job "$JOB" '{job: $job, tool: "zcode", repo: "dryvist/example",
+    state: "starting", duration: 0, pr: ""}' >"$STUB_DIR/response.json"
+  mkdir -p "$STUB_DIR/replies"
+  jq -n --arg job "$JOB" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "running", duration: 5, pr: "", fallback_from: "zcode"}' >"$STUB_DIR/replies/2"
+  jq -n --arg job "$JOB" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "failed", duration: 9, pr: "", reason: "exit 76", fallback_from: "zcode"}' \
+    >"$STUB_DIR/replies/3"
+  run --separate-stderr client start dryvist/example Review
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL|$JOB|exit 76" ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'start zcode dryvist/example Review\nstatus %s\nstatus %s' "$JOB" "$JOB")" ]
+}
+
+@test "result reports the server fallback tool and its source" {
+  jq '.tool = "qwen-code" | .fallback_from = "zcode"' \
+    "$STUB_DIR/response.json" >"$STUB_DIR/next.json"
+  mv "$STUB_DIR/next.json" "$STUB_DIR/response.json"
+  run client result "$JOB"
+  [ "$status" -eq 0 ]
+  jq -e '.tool == "qwen-code" and .fallback_from == "zcode" and
+    (.result | contains("tool: qwen-code\nfallback_from: zcode"))' <<<"$output"
+}
+
 @test "the fallback happens at most once" {
   unset ZCODE_JOB_JSON
   local old_id=j-aaaaaaaaaaaaaaaa new_id=j-bbbbbbbbbbbbbbbb

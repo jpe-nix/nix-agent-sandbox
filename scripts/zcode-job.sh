@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 export LC_ALL=C
 # Set before any use, so an inherited environment value cannot mark a job as submitted.
 submitted=0
@@ -163,7 +164,7 @@ request() {
       fail "Invalid dispatcher PR URL" 1
   fi
   response=$(jq -c '{job, tool, repo, state, pr, duration, runs, reason,
-    output: (.output // "")}' <<<"$response")
+    fallback_from: (.fallback_from // null), output: (.output // "")}' <<<"$response")
   if [ "$rc" -ne 0 ]; then
     if [ "${ZCODE_JOB_JSON:-0}" != 1 ] && { [ "$verb" = start ] || [ "$verb" = continue ]; }; then
       id=$(jq -r '.job' <<<"$response")
@@ -221,6 +222,7 @@ case "$verb" in
         <<<"$response" >/dev/null || fail "Job has no terminal result" 1
       response=$(jq -c '. + {result: (["job: " + .job, "tool: " + .tool,
         "repo: " + .repo, "state: " + .state,
+        (if .fallback_from == null then empty else "fallback_from: " + .fallback_from end),
         "pr: " + (if .pr == "" then "none" else .pr end),
         "duration: " + (.duration | tostring) + "s",
         "output:\n" + (.output // "") +
@@ -275,7 +277,8 @@ if { [ "$verb" = start ] || [ "$verb" = continue ]; } && [ "${ZCODE_JOB_JSON:-0}
         reason=$(jq -r '.reason // empty' <<<"$response")
         if [ "$verb" = start ] && [ "$requested_tool" = zcode ] &&
           [ "$state" = failed ] && [ "$reason" = "exit 76" ] &&
-          [ "$fallback_done" = 0 ] && [ -n "$fallback_tool" ]; then
+          [ "$fallback_done" = 0 ] && [ -n "$fallback_tool" ] &&
+          [ -z "$(jq -r '.fallback_from // empty' <<<"$response")" ]; then
           fallback_done=1
           old_id=$id
           requested_tool=$fallback_tool

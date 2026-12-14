@@ -181,5 +181,10 @@ printf '%s\n' "$resp" >"$out"
 if [ -n "$write_out" ]; then
   printf '%s' "${write_out//\%\{http_code\}/$http_code}"
 fi
-if [ -n "$ntfy_job" ]; then : >"$STUB_DIR/ntfy.$ntfy_job"; fi
+if [ -n "$ntfy_job" ]; then
+  count_file="$STUB_DIR/ntfy-count.$ntfy_job"
+  count=$(($(cat "$count_file" 2>/dev/null || echo 0) + 1))
+  echo "$count" >"$count_file"
+  if [ "$count" -ge "${STUB_NTFY_COUNT:-1}" ]; then : >"$STUB_DIR/ntfy.$ntfy_job"; fi
+fi
 exit "$code"

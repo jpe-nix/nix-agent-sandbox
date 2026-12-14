@@ -50,8 +50,14 @@ case "$1" in
   wait)
     # The container exits on wait call number STUB_WAIT_CALLS (default 1);
     # earlier calls block until the dispatcher's slice timeout kills them.
-    if [ "$(next wait)" -lt "${STUB_WAIT_CALLS:-1}" ]; then exec sleep 60; fi
-    echo "${STUB_EXIT:-0}"
+    wait_n=$(next wait)
+    if [ "$wait_n" -lt "${STUB_WAIT_CALLS:-1}" ]; then exec sleep 60; fi
+    if [ -n "${STUB_EXIT_SEQUENCE:-}" ]; then
+      IFS=, read -r -a exit_codes <<<"$STUB_EXIT_SEQUENCE"
+      echo "${exit_codes[$((wait_n - 1))]:-${STUB_EXIT:-0}}"
+    else
+      echo "${STUB_EXIT:-0}"
+    fi
     ;;
   logs)
     [ "$2" = --tail ] || exit 125

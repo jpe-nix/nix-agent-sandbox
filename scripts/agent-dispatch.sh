@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # The `agent-dispatch` host dispatcher (wrapped by writeShellApplication).
 #
 # Runs on the sandbox Docker host. A repo job is one disposable container plus
@@ -429,14 +430,21 @@ job_json() {
 }
 
 # The fixed-format result. Every value was validated or generated here; no
-# model output reaches it.
+# model output reaches it. A server fallback adds its source as a final line.
 result_lines() {
-  local dir="$STATE_DIR/$1" rdir="$STATE_DIR/$1/runs/$2" started ended
+  local dir="$STATE_DIR/$1" rdir="$STATE_DIR/$1/runs/$2" started ended fallback_from
   started=$(cat "$rdir/started")
   ended=$(cat "$rdir/ended")
-  printf 'job: %s\ntool: %s\nrepo: %s\nstate: %s\npr: %s\nduration: %ss\n' \
-    "$1" "$(job_get "$1" .tool)" "$(job_get "$1" .repo)" "$(cat "$rdir/state")" \
-    "$(cat "$dir/pr_url" 2>/dev/null || echo none)" "$((ended - started))"
+  fallback_from=$(job_get "$1" '.fallback_from // empty')
+  if [ -n "$fallback_from" ]; then
+    printf 'job: %s\ntool: %s\nrepo: %s\nstate: %s\npr: %s\nduration: %ss\nfallback_from: %s\n' \
+      "$1" "$(job_get "$1" .tool)" "$(job_get "$1" .repo)" "$(cat "$rdir/state")" \
+      "$(cat "$dir/pr_url" 2>/dev/null || echo none)" "$((ended - started))" "$fallback_from"
+  else
+    printf 'job: %s\ntool: %s\nrepo: %s\nstate: %s\npr: %s\nduration: %ss\n' \
+      "$1" "$(job_get "$1" .tool)" "$(job_get "$1" .repo)" "$(cat "$rdir/state")" \
+      "$(cat "$dir/pr_url" 2>/dev/null || echo none)" "$((ended - started))"
+  fi
 }
 
 post_ntfy() {
@@ -1580,18 +1588,19 @@ wait_run() {
 # The manager owns the token for the job's lifetime. Continue requests are
 # non-secret prompt files in new run directories; the token never touches disk.
 job_loop() {
-  local id=$1 run=$2 tok="" credential rdir latest next prompt now idle_until manager_dir
+  local id=$1 run=$2 tok="" credential rdir latest next prompt now idle_until manager_dir fallback_tool
   manager_dir="$STATE_DIR/$id/manager"
   IFS= read -r tok || true
   JOB_REDACT_VALUES=()
   while IFS= read -r credential; do JOB_REDACT_VALUES+=("$credential"); done
   if [ -z "$tok" ]; then
+    rm -f "$STATE_DIR/$id/runs/1/prompt"
     rmdir "$manager_dir" 2>/dev/null || true
     return 1
   fi
   JOB_MANAGER=1
   printf '%s\n' "$$" >"$manager_dir/pid"
-  trap 'if [ -n "$tok" ]; then bao_revoke "$tok"; fi; rmdir "$manager_dir" 2>/dev/null || true' EXIT
+  trap 'rm -f "$STATE_DIR/$id/runs/1/prompt"; if [ -n "$tok" ]; then bao_revoke "$tok"; fi; rmdir "$manager_dir" 2>/dev/null || true' EXIT
   trap 'exit 0' HUP INT TERM
 
   while [ -d "$STATE_DIR/$id" ]; do
@@ -1599,6 +1608,40 @@ job_loop() {
     if [ ! -d "$rdir/final" ] && [ -f "$rdir/cid" ]; then
       wait_run "$id" "$run" "$tok"
       [ "$JOB_ENDED" -eq 0 ] || break
+      if [ "$run" = 1 ] &&
+        [ "$(job_get "$id" .tty)" = false ] &&
+        [ "$(job_get "$id" '(.mode // "start")')" = start ] &&
+        [ "$(job_get "$id" .tool)" = zcode ] &&
+        [ -z "$(job_get "$id" '.fallback_from // empty')" ] &&
+        [ "$(cat "$rdir/state" 2>/dev/null || true)" = failed ] &&
+        [ "$(cat "$rdir/reason" 2>/dev/null || true)" = 'exit 76' ]; then
+        fallback_tool=${AGENT_DISPATCH_FALLBACK_TOOL-qwen-code}
+        if [ -n "$fallback_tool" ] && valid_tool "$fallback_tool" &&
+          jq -e --arg t "$fallback_tool" '.[$t].batchCapable == true' \
+            <<<"$AGENT_TASK_PROFILES" >/dev/null &&
+          [ -f "$rdir/prompt" ]; then
+          prompt=$(cat "$rdir/prompt"; printf '.')
+          prompt=${prompt%.}
+          next=$((run + 1))
+          if mkdir "$STATE_DIR/$id/runs/$next"; then
+            if jq --arg tool "$fallback_tool" \
+              '.tool = $tool | .fallback_from = "zcode"' \
+              "$STATE_DIR/$id/job.json" >"$STATE_DIR/$id/job.json.tmp" &&
+              chmod 600 "$STATE_DIR/$id/job.json.tmp"; then
+              if mv "$STATE_DIR/$id/job.json.tmp" "$STATE_DIR/$id/job.json"; then
+                rm -f "$rdir/prompt"
+                echo "agent-dispatch: $id: retrying zcode with $fallback_tool" >&2
+                run=$next
+                run_job "$id" "$run" "$prompt" "$tok" || true
+                continue
+              fi
+            fi
+            rm -f "$STATE_DIR/$id/job.json.tmp"
+            rmdir "$STATE_DIR/$id/runs/$next" 2>/dev/null || true
+          fi
+        fi
+      fi
+      rm -f "$STATE_DIR/$id/runs/1/prompt"
     fi
     idle_until=$(($(date +%s) + JOB_TOKEN_TTL))
 
@@ -1623,6 +1666,7 @@ job_loop() {
     done
   done
 
+  rm -f "$STATE_DIR/$id/runs/1/prompt"
   bao_revoke "$tok"
   tok=""
   JOB_MANAGER=0
@@ -1718,10 +1762,20 @@ cmd_start() {
   mkdir -p "$STATE_DIR"
   mkdir "$dir"
   mkdir -p "$dir/runs/1"
+  if [ "$tty" = 0 ]; then
+    if ! printf '%s' "$prompt" >"$dir/runs/1/prompt" ||
+      ! chmod 600 "$dir/runs/1/prompt"; then
+      rm -f "$dir/runs/1/prompt"
+      refuse "could not secure original prompt"
+    fi
+  fi
   jq -n --arg job "$id" --arg tool "$tool" --arg repo "$repo" \
     --argjson t "$tty" '{job: $job, tool: $tool, repo: $repo, tty: ($t == 1)}' \
     >"$dir/job.json"
-  run_job "$id" 1 "$prompt" || return 1
+  if ! run_job "$id" 1 "$prompt"; then
+    rm -f "$dir/runs/1/prompt"
+    return 1
+  fi
   if [ "$tty" = 1 ]; then attach "$id"; fi
 }
 
