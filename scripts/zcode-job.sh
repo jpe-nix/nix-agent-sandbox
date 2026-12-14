@@ -11,6 +11,7 @@ if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
     '       zcode-job live|repos' \
     'start and continue wait up to ZCODE_JOB_WAIT seconds (default 240, range 1..290).' \
     'Set ZCODE_JOB_JSON=1 for the original immediate JSON response.' \
+    'A rate-limited zcode job (exit 76) retries once with ZCODE_JOB_FALLBACK_TOOL (default qwen-code; empty disables).' \
     'tools: zcode (default), opencode, opencode-local, opencode-zai, opencode-qwen, cursor-agent, qwen-code, claude-router'
   exit 0
 fi
@@ -184,9 +185,12 @@ case "$verb" in
     fi
     [ $# -eq 2 ] || fail "usage: zcode-job start [--tool <tool>] <owner/repo> <prompt>"
     tool_allowed "$requested_tool" || fail "Unsupported tool"
+    fallback_tool=${ZCODE_JOB_FALLBACK_TOOL-qwen-code}
+    [ -z "$fallback_tool" ] || tool_allowed "$fallback_tool" || fail "Unsupported ZCODE_JOB_FALLBACK_TOOL"
     allowed_repo "$1" || fail "Repository is not approved for ZCode"
     valid_text "$2" || fail "Invalid prompt"
     requested_repo="$1"
+    start_prompt="$2"
     untrusted_gate
     require_public_repo "$requested_repo"
     request "start $requested_tool $requested_repo $2"
@@ -245,6 +249,7 @@ esac
 if { [ "$verb" = start ] || [ "$verb" = continue ]; } && [ "${ZCODE_JOB_JSON:-0}" != 1 ]; then
   id=$(jq -r '.job' <<<"$response")
   submitted=1
+  fallback_done=0
   wait_seconds=${ZCODE_JOB_WAIT:-240}
   [[ $wait_seconds =~ ^[0-9]{1,6}$ ]] || wait_seconds=240
   wait_seconds=$((10#$wait_seconds))
@@ -268,7 +273,23 @@ if { [ "$verb" = start ] || [ "$verb" = continue ]; } && [ "${ZCODE_JOB_JSON:-0}
         exit 0 ;;
       failed | cancelled | timeout)
         reason=$(jq -r '.reason // empty' <<<"$response")
-        fail "${reason:-$state}" 1 ;;
+        if [ "$verb" = start ] && [ "$requested_tool" = zcode ] &&
+          [ "$state" = failed ] && [ "$reason" = "exit 76" ] &&
+          [ "$fallback_done" = 0 ] && [ -n "$fallback_tool" ]; then
+          fallback_done=1
+          old_id=$id
+          requested_tool=$fallback_tool
+          # request validates the response against the current $id; the new job
+          # must not be checked against the rate-limited one.
+          id=""
+          request "start $requested_tool $requested_repo $start_prompt"
+          id=$(jq -r '.job' <<<"$response")
+          printf 'zcode-job: zcode rate-limited (exit 76) on %s; retrying with %s as %s\n' \
+            "$old_id" "$requested_tool" "$id" >&2
+        else
+          fail "${reason:-$state}" 1
+        fi
+        ;;
     esac
     remaining=$((deadline - SECONDS))
     [ "$remaining" -gt 0 ] || fail timeout 1
