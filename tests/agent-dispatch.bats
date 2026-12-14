@@ -30,7 +30,7 @@ setup() {
   unset STUB_FIX_DIR STUB_FIX_CONTAINERS STUB_FIX_RUNNING_COUNT STUB_FIX_BRANCH_EXISTS \
     STUB_CONTENTS_404 STUB_BASE_CONTENT STUB_BASE_TOO_LARGE STUB_HEAD_MOVED STUB_DEFAULT_BRANCH \
     STUB_FIX_PR_URL STUB_DOCKER_LOG_FILE STUB_EXIT STUB_SCOPE_REPO \
-    STUB_EXIT_SEQUENCE STUB_NTFY_COUNT STUB_EXPECT_RETRYING STUB_CREATE_FAIL_ON \
+    STUB_EXIT_SEQUENCE STUB_NTFY_COUNT STUB_EXPECT_RETRYING STUB_CREATE_FAIL_ON STUB_CANCEL_ON_CREATE \
     AGENT_DISPATCH_FALLBACK_TOOL \
     STUB_PR_CREATE_FAIL STUB_PR_DRAFT STUB_PR_VIEW_FAIL STUB_PR_VIEW_EMPTY_URL \
     STUB_PR_AUTO_MERGE STUB_PR_READY_FAIL STUB_PR_MERGE_FAIL STUB_PR_LIST_JSON \
@@ -1153,6 +1153,31 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   [ "$(jq -r .runs <<<"$output")" -eq 2 ]
   [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/state")" = failed ]
   [ "$(cat "$STUB_DIR/ntfy-count.$id")" -eq 1 ]
+}
+
+@test "a cancel before the container starts settles the run without starting it" {
+  local id
+  export STUB_CANCEL_ON_CREATE=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "cancel me"
+  id=$(jq -r .job <<<"$output")
+  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state")" = cancelled ]
+  run ! grep -q '^docker start' "$STUB_DIR/argv.log"
+  grep -qx "docker rm -f cid0123" "$STUB_DIR/argv.log"
+}
+
+@test "a cancel during fallback setup keeps the fallback container from starting" {
+  local id i
+  export STUB_EXIT_SEQUENCE=76,0 STUB_NTFY_COUNT=1 STUB_CANCEL_ON_CREATE=2
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "retry this prompt"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  for ((i = 0; i < 250; i++)); do
+    [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/state" 2>/dev/null)" = cancelled ] && break
+    sleep 0.02
+  done
+  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/state")" = cancelled ]
+  [ "$(grep -c '^docker start' "$STUB_DIR/argv.log")" -eq 1 ]
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/prompt" ]
 }
 
 @test "exit 1 does not trigger the server fallback" {

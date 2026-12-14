@@ -1570,6 +1570,14 @@ run_job() {
     abort "$id" "$run" "credential redaction handoff failed" "$tok"
     return 1
   fi
+  # A cancel that arrived before the container started: settle it without starting.
+  if [ -e "$rdir/cancel" ]; then
+    if [ -n "$sandbox_wrapped_secret_id" ]; then bao_revoke_wrap "$sandbox_wrapped_secret_id"; fi
+    finalize "$id" "$run" "$tok"
+    if [ -n "$tok" ] && [ "$JOB_MANAGER" -eq 0 ]; then bao_revoke "$tok"; fi
+    job_json "$id"
+    return 1
+  fi
   docker start "$cid" >/dev/null || {
     if [ -n "$sandbox_wrapped_secret_id" ]; then bao_revoke_wrap "$sandbox_wrapped_secret_id"; fi
     abort "$id" "$run" "container start failed" "$tok"
@@ -1995,6 +2003,11 @@ cmd_cancel() {
     exit 1
   }
   : >"$rdir/cancel"
+  # A fallback run may have been created meanwhile; mark it too.
+  if [ "$STATE_DIR/$id/runs/$(latest_run "$id")" != "$rdir" ]; then
+    rdir="$STATE_DIR/$id/runs/$(latest_run "$id")"
+    : >"$rdir/cancel"
+  fi
   cid=$(cat "$rdir/cid" 2>/dev/null || true)
   if [ -n "$cid" ]; then docker kill "$cid" >/dev/null 2>&1 || true; fi
   job_json "$id" | jq -c '.state = "cancelling"'
