@@ -1,6 +1,7 @@
 {
   stdenv,
   writeShellApplication,
+  symlinkJoin,
   jq,
   openssh,
   coreutils,
@@ -9,21 +10,27 @@
   isDarwin ? stdenv.hostPlatform.isDarwin,
   sshBin ? if isDarwin then "/usr/bin/ssh" else "${openssh}/bin/ssh",
 }:
-# curl comes from the host; it stays off runtimeInputs so the bats suite can
-# stand it in from PATH.
-writeShellApplication {
-  name = "untrusted-job";
-  runtimeInputs = [
-    jq
-    coreutils
-  ];
-  derivationArgs = {
-    postInstall = ''
-      ln -s untrusted-job "$out/bin/zcode-job"
-    '';
+let
+  # curl comes from the host; it stays off runtimeInputs so the bats suite can
+  # stand it in from PATH.
+  app = writeShellApplication {
+    name = "untrusted-job";
+    runtimeInputs = [
+      jq
+      coreutils
+    ];
+    text = ''
+      export UNTRUSTED_JOB_SSH=${sshBin}
+    ''
+    + builtins.readFile ../scripts/untrusted-job.sh;
   };
-  text = ''
-    export UNTRUSTED_JOB_SSH=${sshBin}
-  ''
-  + builtins.readFile ../scripts/untrusted-job.sh;
+in
+# zcode-job is the runner's former command name, kept as an alias.
+symlinkJoin {
+  name = "untrusted-job";
+  paths = [ app ];
+  postBuild = ''
+    ln -s untrusted-job "$out/bin/zcode-job"
+  '';
+  meta.mainProgram = "untrusted-job";
 }
