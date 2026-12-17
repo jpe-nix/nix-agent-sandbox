@@ -5,7 +5,7 @@
 # non-root `agent` user (uid 1000) — Claude Code hard-rejects bypass mode
 # as root, and nothing in here needs root. No sudo in the image.
 #
-# The autonomous tool configs are baked from dryvist/nix-ai's
+# The autonomous tool configs are baked from jpe-nix/nix-ai's
 # lib.renderAutonomous.files — the only place they are ever rendered.
 # Per-repo toolchains are NOT baked in; the target repo's own flake
 # devShell supplies them via `nix develop` (nix is in the image). The
@@ -113,7 +113,8 @@ let
     nix
     openbao
     ripgrep
-  ] ++ repoCheckToolchain.checkToolchain;
+  ]
+  ++ repoCheckToolchain.checkToolchain;
 
   entrypoint = writeShellApplication {
     name = "agent-entrypoint";

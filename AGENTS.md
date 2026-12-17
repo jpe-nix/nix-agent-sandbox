@@ -8,7 +8,7 @@ Read [README.md](README.md) first for what this repo is.
 
 ## Invariants
 
-- The autonomous tool configs come ONLY from `dryvist/nix-ai`
+- The autonomous tool configs come ONLY from `jpe-nix/nix-ai`
   `lib.renderAutonomous.files`. Never hand-write a Claude/Codex/Gemini
   config in this repo; change the source list in nix-ai instead so all
   three tools stay in lockstep.
