@@ -21,7 +21,7 @@
 #   AGENT_SERVICE_ENV_FILE read-only ZCode service credentials file
 #
 # This configuration is only safe inside a disposable container: the tools
-# run with all approvals bypassed (see dryvist/nix-ai lib.renderAutonomous).
+# run with all approvals bypassed (see jpe-nix/nix-ai lib.renderAutonomous).
 
 set +x
 umask 077

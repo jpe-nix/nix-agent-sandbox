@@ -377,7 +377,7 @@ use `t2` only.
   subdirs are mounted — never the state-home roots,
   which hold the baked autonomous configs and the injected OAuth creds.
 - **Credentials**: the selected task profile determines the variables a run
-  may receive. The residual deny list is shared with `dryvist/nix-ai` and
+  may receive. The residual deny list is shared with `jpe-nix/nix-ai` and
   rendered into each supported tool's native format.
   Risk: an OAuth refresh occurring inside the container could rotate the
   token and leave the workstation's copy stale, since both would then be

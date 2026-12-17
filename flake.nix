@@ -5,7 +5,7 @@
     pins.url = "github:jpe-nix/jpe-nix-inputs-pins?ref=v0";
     nixpkgs.follows = "pins/nixpkgs-unstable";
     nix-ai = {
-      url = "github:dryvist/nix-ai?ref=v8";
+      url = "github:jpe-nix/nix-ai?ref=v8";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.nixpkgs-unstable.follows = "nixpkgs";
       inputs.llm-agents.inputs.nixpkgs.follows = "nixpkgs";
