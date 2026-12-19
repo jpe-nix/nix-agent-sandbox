@@ -244,6 +244,18 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   ! grep -q '^docker create' "$STUB_DIR/argv.log"
 }
 
+@test "a bucket read setup failure writes a failed end launch event" {
+  local id events
+  rm "$STUB_DIR/bucket.json"
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 1 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se 'length == 1 and .[0].phase == "end" and .[0].outcome == "failed" and
+    .[0].reason == "bucket read failed"' "$events"
+  ! grep -q '^docker create' "$STUB_DIR/argv.log"
+}
+
 @test "a provider 429 writes a rate_limited end launch event" {
   local id events
   printf '%s\n' 'ERROR 429 insufficient_quota' >"$STUB_DIR/container.log"
@@ -254,6 +266,30 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
   jq -se 'map(.phase) == ["start", "end"] and .[1].outcome == "rate_limited" and
     .[1].reason == "ERROR 429 insufficient_quota"' "$events"
+}
+
+@test "provider quota evidence writes a quota_exhausted end launch event" {
+  local id events
+  printf '%s\n' 'Request failed: exceeded your current quota' >"$STUB_DIR/container.log"
+  export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_EXIT=1
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se 'map(.phase) == ["start", "end"] and .[1].outcome == "quota_exhausted" and
+    .[1].reason == "Request failed: exceeded your current quota"' "$events"
+}
+
+@test "a tool usage help line stays a failed end launch event" {
+  local id events
+  printf '%s\n' 'Usage: tool [options]' >"$STUB_DIR/container.log"
+  export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_EXIT=1
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se 'map(.phase) == ["start", "end"] and .[1].outcome == "failed" and
+    .[1].reason == "exit 1"' "$events"
 }
 
 @test "a provider 429 launch event redacts single-label proxy hosts" {

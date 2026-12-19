@@ -1182,7 +1182,7 @@ launch_event() {
 # finalize <id> <run>: settle a run's terminal state once, remove its
 # container (the volume stays for `continue`), and post the result.
 finalize() {
-  local id=$1 run=$2 tok=${3:-} rdir="$STATE_DIR/$1/runs/$2" state cid code pr mode reason outcome error_line
+  local id=$1 run=$2 tok=${3:-} classification=${4:-} rdir="$STATE_DIR/$1/runs/$2" state cid code pr mode reason outcome error_line
   mkdir "$rdir/final" 2>/dev/null || return 0
   if [ "${#JOB_REDACT_VALUES[@]}" -eq 0 ] && [ -f "$rdir/redact-values" ]; then
     mapfile -t JOB_REDACT_VALUES <"$rdir/redact-values"
@@ -1257,17 +1257,16 @@ finalize() {
     cancelled) reason=cancelled ;;
     timeout) outcome=timeout ;;
     failed)
-      if [ -z "$cid" ] && [ -n "$reason" ] &&
-        [ "$reason" != "container create failed" ] && [ "$reason" != "launch interrupted" ]; then
+      if [ "$classification" = refused ]; then
         outcome=refused
       elif [ -f "$rdir/log" ]; then
         error_line=$(jq -Rrs 'split("\n") as $lines |
           ([$lines[] | select(test("(?i)(^|[^0-9])429([^0-9]|$)|rate[ _-]*limit"))][0]) //
-          ([$lines[] | select(test("(?i)usage|quota|credits?"))][0]) // ""' "$rdir/log")
+          ([$lines[] | select(test("(?i)insufficient[[:space:]_-]quota|quota[[:space:]_-]+exceeded|exceeded[[:space:]]+your[[:space:]]+current[[:space:]]+quota|out[[:space:]]+of[[:space:]]+credits|credit[[:space:]]+balance|usage[[:space:]_-]+limits?"))][0]) // ""' "$rdir/log")
         if [[ ${error_line,,} =~ (^|[^0-9])429([^0-9]|$)|rate[\ _-]*limit ]]; then
           outcome=rate_limited
           reason=$error_line
-        elif [[ ${error_line,,} =~ usage|quota|credits? ]]; then
+        elif [[ ${error_line,,} =~ insufficient[[:space:]_-]quota|quota[[:space:]_-]+exceeded|exceeded[[:space:]]+your[[:space:]]+current[[:space:]]+quota|out[[:space:]]+of[[:space:]]+credits|credit[[:space:]]+balance|usage[[:space:]_-]+limits? ]]; then
           outcome=quota_exhausted
           reason=$error_line
         fi
@@ -1284,11 +1283,11 @@ finalize() {
   fi
 }
 
-# abort <id> <run> <reason> [job-token]: fail the run closed and print
-# the job JSON.
+# abort <id> <run> <reason> [job-token] [outcome]: fail the run closed and print
+# the job JSON. A policy refusal passes its outcome to finalization.
 abort() {
   echo "$3" >"$STATE_DIR/$1/runs/$2/reason"
-  finalize "$1" "$2" "${4:-}"
+  finalize "$1" "$2" "${4:-}" "${5:-}"
   if [ -n "${4:-}" ] && [ "$JOB_MANAGER" -eq 0 ]; then bao_revoke "$4"; fi
   job_json "$1"
 }
@@ -1527,7 +1526,11 @@ run_job() {
   else
   if [ "$trusted_local" != 1 ]; then
     reason=$(repo_write_guard "$repo" "$tok") || {
-      abort "$id" "$run" "$reason" "$tok"
+      if [ "$reason" = "repository property ai-untrusted-ok must be exactly true" ]; then
+        abort "$id" "$run" "$reason" "$tok" refused
+      else
+        abort "$id" "$run" "$reason" "$tok"
+      fi
       return 1
     }
   fi
@@ -1543,13 +1546,13 @@ run_job() {
   gh=$(jq -r '.data.token // empty' <<<"$mint")
   if [ -z "$gh" ] || ! single_line "$gh" || ! scope_ok "$gh" "$repo"; then
     if [ -n "$gh" ]; then gh_revoke "$gh"; fi
-    abort "$id" "$run" "github token is not scoped to exactly $repo" "$tok"
+    abort "$id" "$run" "github token is not scoped to exactly $repo" "$tok" refused
     return 1
   fi
   reason=$(repo_guard "$gh" "$repo" "$trusted_local")
   if [ -n "$reason" ]; then
     gh_revoke "$gh"
-    abort "$id" "$run" "$reason" "$tok"
+    abort "$id" "$run" "$reason" "$tok" refused
     return 1
   fi
   if [ "$mode" = fix ]; then
