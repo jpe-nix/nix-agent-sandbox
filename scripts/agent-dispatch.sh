@@ -1179,10 +1179,13 @@ launch_event() {
   return 0
 }
 
-# finalize <id> <run>: settle a run's terminal state once, remove its
-# container (the volume stays for `continue`), and post the result.
+# finalize <id> <run> [token] [classification] [event reason]: settle a run's
+# terminal state once, remove its container (the volume stays for `continue`),
+# and post the result. A fixed event reason keeps upstream failure text out of
+# monitoring records.
 finalize() {
-  local id=$1 run=$2 tok=${3:-} classification=${4:-} rdir="$STATE_DIR/$1/runs/$2" state cid code pr mode reason outcome error_line
+  local id=$1 run=$2 tok=${3:-} classification=${4:-} event_reason=${5:-}
+  local rdir="$STATE_DIR/$1/runs/$2" state cid code pr mode reason outcome error_line
   mkdir "$rdir/final" 2>/dev/null || return 0
   if [ "${#JOB_REDACT_VALUES[@]}" -eq 0 ] && [ -f "$rdir/redact-values" ]; then
     mapfile -t JOB_REDACT_VALUES <"$rdir/redact-values"
@@ -1260,9 +1263,9 @@ finalize() {
       if [ "$classification" = refused ]; then
         outcome=refused
       elif [ -f "$rdir/log" ]; then
-        error_line=$(jq -Rrs 'split("\n") as $lines |
+        error_line=$(tail -n 20 "$rdir/log" | jq -Rrs 'split("\n") as $lines |
           ([$lines[] | select(test("(?i)(^|[^0-9])429([^0-9]|$)|rate[ _-]*limit"))][0]) //
-          ([$lines[] | select(test("(?i)insufficient[[:space:]_-]quota|quota[[:space:]_-]+exceeded|exceeded[[:space:]]+your[[:space:]]+current[[:space:]]+quota|out[[:space:]]+of[[:space:]]+credits|credit[[:space:]]+balance|usage[[:space:]_-]+limits?"))][0]) // ""' "$rdir/log")
+          ([$lines[] | select(test("(?i)insufficient[[:space:]_-]quota|quota[[:space:]_-]+exceeded|exceeded[[:space:]]+your[[:space:]]+current[[:space:]]+quota|out[[:space:]]+of[[:space:]]+credits|credit[[:space:]]+balance|usage[[:space:]_-]+limits?"))][0]) // ""')
         if [[ ${error_line,,} =~ (^|[^0-9])429([^0-9]|$)|rate[\ _-]*limit ]]; then
           outcome=rate_limited
           reason='provider rate limit'
@@ -1273,7 +1276,7 @@ finalize() {
       fi
       ;;
   esac
-  launch_event "$id" end "$outcome" "$reason"
+  launch_event "$id" end "$outcome" "${event_reason:-$reason}"
   # One line per finished run, for log collection. No model output. Written
   # before the state file, which is the signal that the run has settled.
   job_json "$id" | jq -c --arg state "$state" 'del(.output) | .state = $state' >>"$STATE_DIR/jobs.jsonl" || true
@@ -1295,7 +1298,7 @@ abort() {
 abort_login() {
   local id=$1 run=$2 reason=$3
   echo "$reason" >"$STATE_DIR/$id/runs/$run/reason"
-  finalize "$id" "$run"
+  finalize "$id" "$run" "" "" "credential login failed"
   notify_login_refused "$reason" || echo "agent-dispatch: $id: login refusal alert incomplete" >&2
   job_json "$id"
 }

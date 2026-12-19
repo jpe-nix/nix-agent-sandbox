@@ -71,7 +71,7 @@ code=0 http_code=200
 case "$url" in
   */v1/auth/approle/login)
     if [ -n "${STUB_LOGIN_FAIL:-}" ]; then
-      resp='{"errors":["invalid role or secret ID"]}' code=22
+      resp=$(jq -cn --arg error "${STUB_LOGIN_ERROR:-invalid role or secret ID}" '{errors: [$error]}') code=22
     else
       resp="{\"auth\":{\"client_token\":\"s.tok$n\",\"lease_duration\":${STUB_LEASE:-900}}}"
     fi

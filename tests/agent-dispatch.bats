@@ -35,7 +35,7 @@ setup() {
     STUB_PR_AUTO_MERGE STUB_PR_READY_FAIL STUB_PR_MERGE_FAIL STUB_PR_LIST_JSON \
     STUB_PROPERTY_VALUE STUB_PROPERTY_MISSING \
     STUB_PROPERTY_HTTP_ERROR STUB_PROPERTY_INVALID_JSON STUB_ROUTER_CURL_FAIL \
-    STUB_ROUTER_HTTP_STATUS STUB_ROUTER_MODELS STUB_ROUTER_RESPONSE \
+    STUB_ROUTER_HTTP_STATUS STUB_ROUTER_MODELS STUB_ROUTER_RESPONSE STUB_LOGIN_ERROR \
     STUB_REPO_PRIVATE AGENT_PRIVATE_REPO_ALLOWLIST AGENT_MODEL AGENT_PACKAGE_INDEX_URL
   export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
   export AGENT_DISPATCH_STATE_DIR="$BATS_TEST_TMPDIR/state"
@@ -266,6 +266,21 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
   jq -se 'map(.phase) == ["start", "end"] and .[1].outcome == "rate_limited" and
     .[1].reason == "provider rate limit"' "$events"
+}
+
+@test "a 429 outside the final 20 log lines leaves the end event failed" {
+  local id events line
+  printf '%s\n' 'ERROR 429 insufficient_quota' >"$STUB_DIR/container.log"
+  for line in {1..25}; do
+    printf 'unrelated log line %s\n' "$line" >>"$STUB_DIR/container.log"
+  done
+  printf '%s\n' 'generic failure' >>"$STUB_DIR/container.log"
+  export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_EXIT=1
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se 'map(select(.phase == "end")) | length == 1 and .[0].outcome == "failed"' "$events"
 }
 
 @test "provider quota evidence writes a quota_exhausted end launch event" {
@@ -951,6 +966,20 @@ scope_refused() {
   grep -qx 'Title: agent-dispatch login refused' "$rec.hdr"
   run ! grep -q '^docker' "$STUB_DIR/calls.log"
   unset STUB_LOGIN_FAIL
+}
+
+@test "a login failure keeps upstream error text out of launch events" {
+  local id events rec
+  export STUB_LOGIN_FAIL=1 STUB_LOGIN_ERROR='lookup vault: no such host'
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
+  [ "$status" -eq 1 ]
+  [ "$(jq -r .reason <<<"$output")" = "$STUB_LOGIN_ERROR" ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se 'map(select(.phase == "end")) | length == 1 and .[0].outcome == "failed" and
+    .[0].reason == "credential login failed" and (.[0].reason | contains("vault") | not)' "$events"
+  rec=$(http_rec "POST https://ntfy.test/ai-jobs")
+  grep -Fqx "reason: $STUB_LOGIN_ERROR" "$rec.body"
 }
 
 @test "a batch job for a login-only tool is refused before any side effect" {
