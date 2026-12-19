@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.33.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.32.0...v1.33.0) (2026-12-19)
+
+
+### Features
+
+* **dispatch:** pass a host package index to sandbox jobs ([#296](https://github.com/jpe-nix/nix-agent-sandbox/issues/296)) ([3304933](https://github.com/jpe-nix/nix-agent-sandbox/commit/3304933bfd1d29b6ac7e146934ca4c04c7312330))
+* qwen cloud and trusted local sandbox lanes ([#298](https://github.com/jpe-nix/nix-agent-sandbox/issues/298)) ([0ccbff3](https://github.com/jpe-nix/nix-agent-sandbox/commit/0ccbff304509d1a788d4dd13b0e2bfb471aa39e3))
+
 ## [1.32.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.31.1...v1.32.0) (2026-12-14)
 
 
