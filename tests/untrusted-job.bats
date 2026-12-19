@@ -474,6 +474,18 @@ sanitized_git_env=$'GIT_TERMINAL_PROMPT=0\nGIT_ASKPASS=/bin/false\nGIT_CONFIG_GL
   [ "$(cat "$STUB_DIR/ssh-commands")" = "status $JOB" ]
 }
 
+@test "trusted-local continue skips the public-repository probe" {
+  unset UNTRUSTED_OK
+  jq '.tool = "qwen-code-local" | .trust_profile = "trusted-local"' \
+    "$STUB_DIR/response.json" >"$STUB_DIR/next.json"
+  mv "$STUB_DIR/next.json" "$STUB_DIR/response.json"
+  set_git_read 128
+  run client continue "$JOB" 'Add tests'
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'status %s\ncontinue %s Add tests' "$JOB" "$JOB")" ]
+  no_git
+}
+
 @test "visibility check allows a repo that the anonymous git read can reach" {
   run client start --tool opencode-qwencloud dryvist/example Review
   [ "$status" -eq 0 ]

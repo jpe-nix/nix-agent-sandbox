@@ -3170,3 +3170,24 @@ SH
   grep -q 'DELETE https://api.github.com/installation/token' "$STUB_DIR/calls.log"
   ! grep -q '^docker create' "$STUB_DIR/argv.log"
 }
+
+@test "trusted-local qwen-code-local allows an exact private-repository allowlist entry" {
+  local dispatcher
+  dispatcher=$(make_dispatcher '{"qwen-code-local":{"env":[],"routerKeyField":"QWEN_CODE_ROUTER_KEY","batchCapable":true}}')
+  export STUB_REPO_PRIVATE=1
+  export AGENT_PRIVATE_REPO_ALLOWLIST=dryvist/nix-ai
+  run --separate-stderr "$dispatcher" start --profile trusted-local qwen-code-local dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  grep -q '^docker create' "$STUB_DIR/argv.log"
+}
+
+@test "trusted-local qwen-code-local refuses a malformed private-repository allowlist" {
+  local dispatcher
+  dispatcher=$(make_dispatcher '{"qwen-code-local":{"env":[],"routerKeyField":"QWEN_CODE_ROUTER_KEY","batchCapable":true}}')
+  export STUB_REPO_PRIVATE=1
+  export AGENT_PRIVATE_REPO_ALLOWLIST='dryvist/nix-ai,not a repo'
+  run --separate-stderr "$dispatcher" start --profile trusted-local qwen-code-local dryvist/nix-ai "do the thing"
+  [ "$status" -eq 1 ]
+  [ "$(jq -r .reason <<<"$output")" = "private repository refused: exact host private-repository allowlist required: dryvist/nix-ai" ]
+  ! grep -q '^docker create' "$STUB_DIR/argv.log"
+}
