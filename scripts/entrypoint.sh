@@ -69,7 +69,8 @@ agent_env_name_allowed() {
   local profile="${AGENT_PROFILE:-${AGENT_TOOL:-claude}}"
   case "$1" in
     GH_TOKEN | GITHUB_TOKEN | AGENT_ROUTER_BASE_URL | AGENT_ROUTER_KEY | BAO_ADDR | \
-      SANDBOX_ROLE_ID | SANDBOX_WRAPPED_SECRET_ID | GIT_MIRROR_URL | VIKUNJA_URL | ZAMMAD_URL) return 0 ;;
+      SANDBOX_ROLE_ID | SANDBOX_WRAPPED_SECRET_ID | GIT_MIRROR_URL | VIKUNJA_URL | ZAMMAD_URL | \
+      UV_INDEX_URL | PIP_INDEX_URL | PIP_TRUSTED_HOST) return 0 ;;
   esac
   jq -e --arg profile "$profile" --arg name "$1" \
     '.[$profile].env | index($name) != null' \

@@ -36,7 +36,7 @@ setup() {
     STUB_PR_AUTO_MERGE STUB_PR_READY_FAIL STUB_PR_MERGE_FAIL STUB_PR_LIST_JSON \
     STUB_PROPERTY_VALUE STUB_PROPERTY_MISSING \
     STUB_PROPERTY_HTTP_ERROR STUB_PROPERTY_INVALID_JSON STUB_ROUTER_CURL_FAIL \
-    STUB_ROUTER_HTTP_STATUS STUB_ROUTER_MODELS STUB_ROUTER_RESPONSE
+    STUB_ROUTER_HTTP_STATUS STUB_ROUTER_MODELS STUB_ROUTER_RESPONSE AGENT_PACKAGE_INDEX_URL
   export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
   export AGENT_DISPATCH_STATE_DIR="$BATS_TEST_TMPDIR/state"
   export AGENT_DISPATCH_APPROLE_DIR="$BATS_TEST_TMPDIR/approle"
@@ -387,6 +387,45 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   [ "$(line_of 'docker cp')" -lt "$(line_of 'docker start')" ]
   grep -q '^setsid -f .*agent-dispatch __job j-[0-9a-f]\{16\} 1$' "$STUB_DIR/argv.log"
   no_secret_on_a_command_line
+}
+
+@test "an HTTP package index configures the package index and trusted host" {
+  local env_data
+  export AGENT_PACKAGE_INDEX_URL='http://cache.example.test:3141/root/pypi/+simple/'
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
+  grep -qx 'UV_INDEX_URL=http://cache.example.test:3141/root/pypi/+simple/' <<<"$env_data"
+  grep -qx 'PIP_INDEX_URL=http://cache.example.test:3141/root/pypi/+simple/' <<<"$env_data"
+  grep -qx 'PIP_TRUSTED_HOST=cache.example.test' <<<"$env_data"
+}
+
+@test "an HTTPS package index configures index URLs without a trusted host" {
+  local env_data
+  export AGENT_PACKAGE_INDEX_URL='https://cache.example.test:3141/root/pypi/+simple/'
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
+  grep -qx 'UV_INDEX_URL=https://cache.example.test:3141/root/pypi/+simple/' <<<"$env_data"
+  grep -qx 'PIP_INDEX_URL=https://cache.example.test:3141/root/pypi/+simple/' <<<"$env_data"
+  ! grep -q '^PIP_TRUSTED_HOST=' <<<"$env_data"
+}
+
+@test "an unset package index adds no package index environment values" {
+  local env_data
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
+  ! grep -Eq '^(UV_INDEX_URL|PIP_INDEX_URL|PIP_TRUSTED_HOST)=' <<<"$env_data"
+}
+
+@test "an empty package index adds no package index environment values" {
+  local env_data
+  export AGENT_PACKAGE_INDEX_URL=''
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
+  ! grep -Eq '^(UV_INDEX_URL|PIP_INDEX_URL|PIP_TRUSTED_HOST)=' <<<"$env_data"
 }
 
 @test "the host reads the external plan key and delivers only the selected profile field" {
@@ -1625,7 +1664,10 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   local home="$BATS_TEST_TMPDIR/home"
   mkdir -p "$home"
   printf '%s\n' "ZAI_SUBSCRIPTION_KEY=\$(touch $home/pwned)" \
-    'AGENT_ROUTER_BASE_URL=https://router.test/v1' 'AGENT_ROUTER_KEY=router-test-key' >"$home/.agent-env"
+    'AGENT_ROUTER_BASE_URL=https://router.test/v1' 'AGENT_ROUTER_KEY=router-test-key' \
+    'UV_INDEX_URL=https://cache.example.test/root/pypi/+simple/' \
+    'PIP_INDEX_URL=https://cache.example.test/root/pypi/+simple/' \
+    'PIP_TRUSTED_HOST=cache.example.test' >"$home/.agent-env"
   printf 'the prompt' >"$home/.agent-prompt"
   echo '{"zcode":{"env":["ZAI_SUBSCRIPTION_KEY"]}}' >"$home/.agent-profiles.json"
   run env -i PATH="$PATH" HOME="$home" AGENT_SANDBOX=1 AGENT_TOOL=nope AGENT_PROFILE=zcode \
