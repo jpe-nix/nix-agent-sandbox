@@ -2687,6 +2687,8 @@ SH
   [ "$(jq -r .commit <<<"$output")" = "" ]
   [ "$(grep -c 'POST https://bao.test/v1/github-agents/token' "$STUB_DIR/calls.log")" -eq 1 ]
   [ ! -e "$STUB_DIR/graphql.json" ]
+  jq -se 'map(select(.phase == "end")) | length == 1 and .[0].outcome == "ok"' \
+    "$AGENT_SPOOL_DIR/$(jq -r .job <<<"$output")/launch/events.jsonl"
 }
 
 @test "existing branch fix creates one commit at expectedHeadOid with headline and trailers" {

@@ -1256,7 +1256,7 @@ finalize() {
   reason=$(cat "$rdir/reason" 2>/dev/null || true)
   outcome=failed
   case "$state" in
-    succeeded|patch-ready) outcome=ok ;;
+    succeeded|patch-ready|no-change) outcome=ok ;;
     cancelled) reason=cancelled ;;
     timeout) outcome=timeout ;;
     failed)
