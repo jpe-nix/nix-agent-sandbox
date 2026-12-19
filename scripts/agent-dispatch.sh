@@ -1149,10 +1149,43 @@ redact_log_values() {
   done
 }
 
-# finalize <id> <run>: settle a run's terminal state once, remove its
-# container (the volume stays for `continue`), and post the result.
+# launch_event <id> <phase> <outcome> <reason> [tool] [model]: append a
+# monitoring record without making spool availability part of job success.
+launch_event() {
+  local id=$1 phase=$2 outcome=$3 reason=$4 executor=${5:-} model=${6:-}
+  # A refusal before a job exists still needs a spool directory the log shipper tails.
+  local dir="${AGENT_SPOOL_DIR:-/var/lib/agent-sandbox/spool}/${1:-dispatch}/launch"
+  if [ -z "$executor" ]; then
+    executor=$(job_get "$id" '.tool // "none"' 2>/dev/null) || executor=none
+    model=$(job_get "$id" '.model // ""' 2>/dev/null) || model=""
+  fi
+  [ -n "$executor" ] || executor=none
+  valid_model_alias "$model" || model=""
+  if ! mkdir -p "$dir" || ! {
+    printf '%s\n' "$reason" | redact_log_values | jq -cn \
+      --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg executor "$executor" \
+      --arg tier "$model" --arg job_id "$id" --arg phase "$phase" --arg outcome "$outcome" \
+      --rawfile reason /dev/stdin '
+      {event: "agent_launch", ts: $ts, source: "dispatcher", executor: $executor,
+       tier: $tier, job_id: $job_id, phase: $phase, outcome: $outcome,
+       reason: ($reason | split("\n")[0] | gsub("\r"; "") |
+         gsub("(?i)(?:authorization|host(?:name)?|ip(?:_address)?|[a-z0-9_-]*(?:key|token|secret|password|auth)[a-z0-9_-]*)[\\\"[:space:]]*[:=].*"; "<redacted>") |
+         gsub("(?i)bearer[[:space:]]+[^[:space:]]+|[a-z][a-z0-9+.-]*://[^[:space:]]+|(?:[a-z0-9_-]+\\.)*[a-z0-9_-]+:[0-9]{1,5}|[a-z0-9_.-]+/[a-z0-9_./-]+"; "<redacted>") |
+         gsub("(?i)\\[REDACTED\\]|gh[opsu]_[a-z0-9_-]+|github_pat_[a-z0-9_-]+|sk-[a-z0-9_-]+|[a-z0-9_-]{20,}|[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+|[a-f0-9]*:[a-f0-9:]*:[a-f0-9:]*"; "<redacted>") |
+         .[0:200])}' >>"$dir/events.jsonl"
+  }; then
+    echo "agent-dispatch: launch event write failed" >&2
+  fi
+  return 0
+}
+
+# finalize <id> <run> [token] [classification] [event reason]: settle a run's
+# terminal state once, remove its container (the volume stays for `continue`),
+# and post the result. A fixed event reason keeps upstream failure text out of
+# monitoring records.
 finalize() {
-  local id=$1 run=$2 tok=${3:-} rdir="$STATE_DIR/$1/runs/$2" state cid code pr mode reason
+  local id=$1 run=$2 tok=${3:-} classification=${4:-} event_reason=${5:-}
+  local rdir="$STATE_DIR/$1/runs/$2" state cid code pr mode reason outcome error_line
   mkdir "$rdir/final" 2>/dev/null || return 0
   if [ "${#JOB_REDACT_VALUES[@]}" -eq 0 ] && [ -f "$rdir/redact-values" ]; then
     mapfile -t JOB_REDACT_VALUES <"$rdir/redact-values"
@@ -1220,6 +1253,34 @@ finalize() {
   fi
   rm -f "$rdir/redact-values"
   date +%s >"$rdir/ended"
+  reason=$(cat "$rdir/reason" 2>/dev/null || true)
+  outcome=failed
+  case "$state" in
+    succeeded|patch-ready|no-change) outcome=ok ;;
+    cancelled) reason=cancelled ;;
+    timeout) outcome=timeout ;;
+    failed)
+      if [ "$classification" = refused ]; then
+        outcome=refused
+      elif [ -f "$rdir/log" ]; then
+        # shortcut: the label comes from the last 20 log lines, so task output
+        # that prints a provider error phrase can label an unrelated failure as
+        # a limit; every such run still ends as a failure, and the router's own
+        # 429 and budget metrics are the authoritative provider-limit count.
+        error_line=$(tail -n 20 "$rdir/log" | jq -Rrs 'split("\n") as $lines |
+          ([$lines[] | select(test("(?i)(^|[^0-9])429([^0-9]|$)|rate[ _-]*limit"))][0]) //
+          ([$lines[] | select(test("(?i)insufficient[[:space:]_-]quota|quota[[:space:]_-]+exceeded|exceeded[[:space:]]+your[[:space:]]+current[[:space:]]+quota|out[[:space:]]+of[[:space:]]+credits|credit[[:space:]]+balance|usage[[:space:]_-]+limits?"))][0]) // ""')
+        if [[ ${error_line,,} =~ (^|[^0-9])429([^0-9]|$)|rate[\ _-]*limit ]]; then
+          outcome=rate_limited
+          reason='provider rate limit'
+        elif [[ ${error_line,,} =~ insufficient[[:space:]_-]quota|quota[[:space:]_-]+exceeded|exceeded[[:space:]]+your[[:space:]]+current[[:space:]]+quota|out[[:space:]]+of[[:space:]]+credits|credit[[:space:]]+balance|usage[[:space:]_-]+limits? ]]; then
+          outcome=quota_exhausted
+          reason='provider quota exhausted'
+        fi
+      fi
+      ;;
+  esac
+  launch_event "$id" end "$outcome" "${event_reason:-$reason}"
   # One line per finished run, for log collection. No model output. Written
   # before the state file, which is the signal that the run has settled.
   job_json "$id" | jq -c --arg state "$state" 'del(.output) | .state = $state' >>"$STATE_DIR/jobs.jsonl" || true
@@ -1229,11 +1290,11 @@ finalize() {
   fi
 }
 
-# abort <id> <run> <reason> [job-token]: fail the run closed and print
-# the job JSON.
+# abort <id> <run> <reason> [job-token] [outcome]: fail the run closed and print
+# the job JSON. A policy refusal passes its outcome to finalization.
 abort() {
   echo "$3" >"$STATE_DIR/$1/runs/$2/reason"
-  finalize "$1" "$2" "${4:-}"
+  finalize "$1" "$2" "${4:-}" "${5:-}"
   if [ -n "${4:-}" ] && [ "$JOB_MANAGER" -eq 0 ]; then bao_revoke "$4"; fi
   job_json "$1"
 }
@@ -1241,7 +1302,7 @@ abort() {
 abort_login() {
   local id=$1 run=$2 reason=$3
   echo "$reason" >"$STATE_DIR/$id/runs/$run/reason"
-  finalize "$id" "$run"
+  finalize "$id" "$run" "" "" "credential login failed"
   notify_login_refused "$reason" || echo "agent-dispatch: $id: login refusal alert incomplete" >&2
   job_json "$id"
 }
@@ -1472,7 +1533,11 @@ run_job() {
   else
   if [ "$trusted_local" != 1 ]; then
     reason=$(repo_write_guard "$repo" "$tok") || {
-      abort "$id" "$run" "$reason" "$tok"
+      if [ "$reason" = "repository property ai-untrusted-ok must be exactly true" ]; then
+        abort "$id" "$run" "$reason" "$tok" refused
+      else
+        abort "$id" "$run" "$reason" "$tok"
+      fi
       return 1
     }
   fi
@@ -1488,13 +1553,13 @@ run_job() {
   gh=$(jq -r '.data.token // empty' <<<"$mint")
   if [ -z "$gh" ] || ! single_line "$gh" || ! scope_ok "$gh" "$repo"; then
     if [ -n "$gh" ]; then gh_revoke "$gh"; fi
-    abort "$id" "$run" "github token is not scoped to exactly $repo" "$tok"
+    abort "$id" "$run" "github token is not scoped to exactly $repo" "$tok" refused
     return 1
   fi
   reason=$(repo_guard "$gh" "$repo" "$trusted_local")
   if [ -n "$reason" ]; then
     gh_revoke "$gh"
-    abort "$id" "$run" "$reason" "$tok"
+    abort "$id" "$run" "$reason" "$tok" refused
     return 1
   fi
   if [ "$mode" = fix ]; then
@@ -1572,6 +1637,7 @@ run_job() {
     abort "$id" "$run" "container start failed" "$tok"
     return 1
   }
+  launch_event "$id" start started ""
   # A cancel that landed after the check above could not kill a container that had not started.
   if [ -e "$rdir/cancel" ]; then docker kill "$cid" >/dev/null 2>&1 || true; fi
   unset bucket cursor_external_bucket value role_response wrapped_response sandbox_role_id sandbox_wrapped_secret_id
@@ -1820,7 +1886,10 @@ cmd_start() {
   if [ -n "$repo" ]; then
     valid_repo "$repo" || refuse "invalid owner/repo"
     reason=$(repo_scope_guard "$repo")
-    [ -z "$reason" ] || refuse "$reason"
+    if [ -n "$reason" ]; then
+      launch_event "" end refused "$reason" "$tool" "$model"
+      refuse "$reason"
+    fi
   else
     refuse "terminal sessions require an owner/repo"
   fi
@@ -1828,11 +1897,17 @@ cmd_start() {
     valid_text "$prompt" || refuse "invalid prompt"
     [[ ${prompt%%$'\n'*} != CI-RESOLVER* ]] || refuse "CI-RESOLVER header requires fix"
     # A batch job needs a profile the operator marks batchCapable.
-    jq -e --arg t "$profile" '.[$t].batchCapable == true' \
-      <<<"$AGENT_TASK_PROFILES" >/dev/null || refuse "$tool runs only as a terminal session (--tty)"
+    if ! jq -e --arg t "$profile" '.[$t].batchCapable == true' <<<"$AGENT_TASK_PROFILES" >/dev/null; then
+      reason="$tool runs only as a terminal session (--tty)"
+      launch_event "" end refused "$reason" "$tool" "$model"
+      refuse "$reason"
+    fi
   else
-    jq -e --arg t "$profile" '.[$t].ttyLogin == true' \
-      <<<"$AGENT_TASK_PROFILES" >/dev/null || refuse "$tool has no terminal session"
+    if ! jq -e --arg t "$profile" '.[$t].ttyLogin == true' <<<"$AGENT_TASK_PROFILES" >/dev/null; then
+      reason="$tool has no terminal session"
+      launch_event "" end refused "$reason" "$tool" "$model"
+      refuse "$reason"
+    fi
   fi
   id="j-$(rand_hex 8)"
   dir="$STATE_DIR/$id"
@@ -1843,6 +1918,7 @@ cmd_start() {
     if ! printf '%s' "$prompt" >"$dir/runs/1/prompt" ||
       ! chmod 600 "$dir/runs/1/prompt"; then
       rm -f "$dir/runs/1/prompt"
+      launch_event "$id" end failed "could not secure original prompt" "$tool" "$model"
       refuse "could not secure original prompt"
     fi
   fi
@@ -1857,12 +1933,13 @@ cmd_start() {
 }
 
 cmd_fix() {
-  local tool profile repo branch sha raw_prompt prompt id dir cap running count=0 line tier reason
+  local tool profile repo branch sha raw_prompt prompt id dir cap running count=0 line tier reason model=""
   [ $# -eq 5 ] || usage
   tool=$1 repo=$2 branch=$3 sha=$4 raw_prompt=$5
   [[ $tool != -* ]] || refuse "unknown tool"
   # shell is fix-only, so it stays out of valid_tool (the start and client list).
   [ "$tool" = shell ] || valid_tool "$tool" || refuse "unknown tool"
+  if qwen_cloud_tool "$tool" && valid_model_alias "${AGENT_MODEL:-}"; then model=$AGENT_MODEL; fi
   profile=$(tool_profile "$tool")
   valid_repo "$repo" || refuse "invalid owner/repo"
   valid_branch "$branch" || refuse "invalid branch"
@@ -1875,13 +1952,24 @@ cmd_fix() {
   prompt=$fix_task
   valid_text "$prompt" || refuse "invalid prompt"
   reason=$(repo_scope_guard "$repo")
-  [ -z "$reason" ] || refuse "$reason"
+  if [ -n "$reason" ]; then
+    launch_event "" end refused "$reason" "$tool" "$model"
+    refuse "$reason"
+  fi
   # shell runs the workbook's deterministic command and needs no model credential.
-  [ "$tool" = shell ] || jq -e --arg t "$profile" '.[$t].batchCapable == true' \
-    <<<"$AGENT_TASK_PROFILES" >/dev/null || refuse "$tool runs only as a terminal session"
+  if [ "$tool" != shell ] && ! jq -e --arg t "$profile" '.[$t].batchCapable == true' <<<"$AGENT_TASK_PROFILES" >/dev/null; then
+    reason="$tool runs only as a terminal session"
+    launch_event "" end refused "$reason" "$tool" "$model"
+    refuse "$reason"
+  fi
   cap=${AGENT_FIX_MAX_CONCURRENT:-3}
-  [[ $cap =~ ^[0-9]+$ ]] || refuse "invalid AGENT_FIX_MAX_CONCURRENT"
+  if [[ ! $cap =~ ^[0-9]+$ ]]; then
+    reason="invalid AGENT_FIX_MAX_CONCURRENT"
+    launch_event "" end refused "$reason" "$tool" "$model"
+    refuse "$reason"
+  fi
   running=$(docker ps --quiet --filter label=agent-dispatch.mode=fix --filter status=running) || {
+    launch_event "" end failed "concurrency check failed" "$tool" "$model"
     jq -cn '{error: "concurrency check failed"}'
     return 1
   }
@@ -1889,6 +1977,7 @@ cmd_fix() {
     [ -n "$line" ] && count=$((count + 1))
   done <<<"$running"
   if [ "$count" -ge "$cap" ]; then
+    launch_event "" end refused busy "$tool" "$model"
     jq -cn '{error: "busy"}'
     return 75
   fi
@@ -1898,7 +1987,7 @@ cmd_fix() {
   mkdir "$dir"
   mkdir -p "$dir/runs/1"
   jq -n --arg job "$id" --arg tool "$tool" --arg repo "$repo" --arg branch "$branch" \
-    --arg sha "$sha" '{job: $job, tool: $tool, repo: $repo, tty: false,
+    --arg sha "$sha" --arg model "$model" '{job: $job, tool: $tool, repo: $repo, tty: false, model: $model,
       mode: "fix", branch: $branch, expected_sha: $sha}' >"$dir/job.json"
   jq -n --arg headline "$headline" --arg attempt "$attempt" --arg tier "$tier" \
     --arg signature "$signature" '{headline: $headline, attempt: $attempt, tier: $tier, signature: $signature}' \
@@ -1933,7 +2022,10 @@ cmd_continue() {
   job_exists "$id"
   [ "$(job_get "$id" '(.mode // "start")')" != fix ] || refuse "fix jobs run once; start a new job"
   reason=$(repo_scope_guard "$(job_get "$id" .repo)")
-  [ -z "$reason" ] || refuse "$reason"
+  if [ -n "$reason" ]; then
+    launch_event "$id" end refused "$reason"
+    refuse "$reason"
+  fi
   if [ "$(job_get "$id" .tty)" = true ]; then
     refuse "a terminal job ends with its session"
   fi
@@ -1955,6 +2047,7 @@ cmd_continue() {
   esac
   manager_pid=$(cat "$dir/manager/pid" 2>/dev/null || true)
   if [[ ! $manager_pid =~ ^[0-9]+$ ]] || ! kill -0 "$manager_pid" 2>/dev/null; then
+    launch_event "$id" end refused "job token is unavailable; start a new job"
     refuse "job token is unavailable; start a new job"
   fi
   next=$((last + 1))
