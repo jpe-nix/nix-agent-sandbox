@@ -1263,6 +1263,10 @@ finalize() {
       if [ "$classification" = refused ]; then
         outcome=refused
       elif [ -f "$rdir/log" ]; then
+        # shortcut: the label comes from the last 20 log lines, so task output
+        # that prints a provider error phrase can label an unrelated failure as
+        # a limit; every such run still ends as a failure, and the router's own
+        # 429 and budget metrics are the authoritative provider-limit count.
         error_line=$(tail -n 20 "$rdir/log" | jq -Rrs 'split("\n") as $lines |
           ([$lines[] | select(test("(?i)(^|[^0-9])429([^0-9]|$)|rate[ _-]*limit"))][0]) //
           ([$lines[] | select(test("(?i)insufficient[[:space:]_-]quota|quota[[:space:]_-]+exceeded|exceeded[[:space:]]+your[[:space:]]+current[[:space:]]+quota|out[[:space:]]+of[[:space:]]+credits|credit[[:space:]]+balance|usage[[:space:]_-]+limits?"))][0]) // ""')
