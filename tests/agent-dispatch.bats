@@ -39,6 +39,7 @@ setup() {
     STUB_REPO_PRIVATE AGENT_PRIVATE_REPO_ALLOWLIST AGENT_MODEL AGENT_PACKAGE_INDEX_URL
   export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
   export AGENT_DISPATCH_STATE_DIR="$BATS_TEST_TMPDIR/state"
+  export AGENT_SPOOL_DIR="$BATS_TEST_TMPDIR/spool"
   export AGENT_DISPATCH_APPROLE_DIR="$BATS_TEST_TMPDIR/approle"
   mkdir -p "$AGENT_DISPATCH_APPROLE_DIR"
   printf 'role-id-value\n' >"$AGENT_DISPATCH_APPROLE_DIR/role_id"
@@ -207,6 +208,61 @@ fix_dispatch() {
 }
 
 FIX_SHA=0123456789abcdef0123456789abcdef01234567
+
+@test "a started container writes one started launch event" {
+  local id events
+  export STUB_NO_WAITER=1 AGENT_MODEL=qwencloud-fast
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se --arg id "$id" 'length == 1 and (.[0] |
+    .event == "agent_launch" and .source == "dispatcher" and
+    .executor == "qwen-code-qwencloud" and .tier == "qwencloud-fast" and .job_id == $id and
+    .phase == "start" and .outcome == "started" and .reason == "" and
+    (.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")))' "$events"
+}
+
+@test "a successful job writes one ok end launch event" {
+  local id events
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  dispatch refresh >/dev/null
+  jq -se 'map(.phase) == ["start", "end"] and .[1].outcome == "ok" and .[1].tier == ""' "$events"
+}
+
+@test "a refused untrusted repository writes only one refused end launch event" {
+  local id events
+  export STUB_REPO_PRIVATE=1
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 1 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se 'length == 1 and .[0].phase == "end" and .[0].outcome == "refused"' "$events"
+  ! grep -q '^docker create' "$STUB_DIR/argv.log"
+}
+
+@test "a provider 429 writes a rate_limited end launch event" {
+  local id events
+  printf '%s\n' 'ERROR 429 insufficient_quota' >"$STUB_DIR/container.log"
+  export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_EXIT=1
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se 'map(.phase) == ["start", "end"] and .[1].outcome == "rate_limited" and
+    .[1].reason == "ERROR 429 insufficient_quota"' "$events"
+}
+
+@test "an unwritable launch spool does not fail a successful job" {
+  : >"$AGENT_SPOOL_DIR"
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .state <<<"$output")" = succeeded ]
+  [[ $stderr == *"launch event write failed"* ]]
+}
 
 @test "dispatch-ssh refuses hostile or malformed commands before any side effect" {
   local long c
@@ -2458,6 +2514,8 @@ SH
   [ "$(grep -c 'docker ps' "$STUB_DIR/argv.log")" -eq 1 ]
   [ "$(grep -c 'auth/approle/login' "$STUB_DIR/calls.log" || true)" -eq 0 ]
   [ "$(grep -c 'docker create' "$STUB_DIR/argv.log" || true)" -eq 0 ]
+  jq -se 'length == 1 and .[0].outcome == "refused" and .[0].reason == "busy" and .[0].job_id == ""' \
+    "$AGENT_SPOOL_DIR/dispatch/launch/events.jsonl"
 }
 
 @test "continue refuses a fix job and status reports its commit field" {
