@@ -1170,7 +1170,7 @@ launch_event() {
        tier: $tier, job_id: $job_id, phase: $phase, outcome: $outcome,
        reason: ($reason | split("\n")[0] | gsub("\r"; "") |
          gsub("(?i)(?:authorization|host(?:name)?|ip(?:_address)?|[a-z0-9_-]*(?:key|token|secret|password|auth)[a-z0-9_-]*)[\\\"[:space:]]*[:=].*"; "<redacted>") |
-         gsub("(?i)bearer[[:space:]]+[^[:space:]]+|[a-z][a-z0-9+.-]*://[^[:space:]]+|[a-z0-9_.-]+/[a-z0-9_./-]+"; "<redacted>") |
+         gsub("(?i)bearer[[:space:]]+[^[:space:]]+|[a-z][a-z0-9+.-]*://[^[:space:]]+|(?:[a-z0-9_-]+\\.)*[a-z0-9_-]+:[0-9]{1,5}|[a-z0-9_.-]+/[a-z0-9_./-]+"; "<redacted>") |
          gsub("(?i)\\[REDACTED\\]|gh[opsu]_[a-z0-9_-]+|github_pat_[a-z0-9_-]+|sk-[a-z0-9_-]+|[a-z0-9_-]{20,}|[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+|[a-f0-9]*:[a-f0-9:]*:[a-f0-9:]*"; "<redacted>") |
          .[0:200])}' >>"$dir/events.jsonl"
   }; then
@@ -1952,8 +1952,13 @@ cmd_fix() {
     refuse "$reason"
   fi
   cap=${AGENT_FIX_MAX_CONCURRENT:-3}
-  [[ $cap =~ ^[0-9]+$ ]] || refuse "invalid AGENT_FIX_MAX_CONCURRENT"
+  if [[ ! $cap =~ ^[0-9]+$ ]]; then
+    reason="invalid AGENT_FIX_MAX_CONCURRENT"
+    launch_event "" end refused "$reason" "$tool" "$model"
+    refuse "$reason"
+  fi
   running=$(docker ps --quiet --filter label=agent-dispatch.mode=fix --filter status=running) || {
+    launch_event "" end failed "concurrency check failed" "$tool" "$model"
     jq -cn '{error: "concurrency check failed"}'
     return 1
   }

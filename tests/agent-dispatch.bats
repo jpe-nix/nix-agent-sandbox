@@ -28,7 +28,7 @@ setup() {
   cp "$BATS_TEST_DIRNAME/fixtures/cursor-external.json" "$STUB_DIR/"
   export REAL_GIT="$(command -v git)"
   unset STUB_FIX_DIR STUB_FIX_CONTAINERS STUB_FIX_RUNNING_COUNT STUB_FIX_BRANCH_EXISTS \
-    STUB_CONTENTS_404 STUB_BASE_CONTENT STUB_BASE_TOO_LARGE STUB_HEAD_MOVED STUB_DEFAULT_BRANCH \
+    STUB_FIX_PS_FAIL STUB_CONTENTS_404 STUB_BASE_CONTENT STUB_BASE_TOO_LARGE STUB_HEAD_MOVED STUB_DEFAULT_BRANCH \
     STUB_FIX_PR_URL STUB_DOCKER_LOG_FILE STUB_EXIT STUB_SCOPE_REPO \
     STUB_EXIT_SEQUENCE STUB_NTFY_COUNT STUB_EXPECT_RETRYING STUB_CREATE_FAIL_ON STUB_CANCEL_ON_CREATE STUB_CANCEL_ON_START \
     STUB_PR_CREATE_FAIL STUB_PR_DRAFT STUB_PR_VIEW_FAIL STUB_PR_VIEW_EMPTY_URL \
@@ -254,6 +254,18 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
   jq -se 'map(.phase) == ["start", "end"] and .[1].outcome == "rate_limited" and
     .[1].reason == "ERROR 429 insufficient_quota"' "$events"
+}
+
+@test "a provider 429 launch event redacts single-label proxy hosts" {
+  local id events
+  printf '%s\n' 'ERROR 429 insufficient_quota via proxy:3128 at http://proxy/route' >"$STUB_DIR/container.log"
+  export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_EXIT=1
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se '.[1].outcome == "rate_limited" and (. [1].reason | contains("proxy:3128") | not) and
+    (. [1].reason | contains("http://proxy") | not) and (. [1].reason | contains("<redacted>"))' "$events"
 }
 
 @test "an unwritable launch spool does not fail a successful job" {
@@ -2515,6 +2527,33 @@ SH
   [ "$(grep -c 'auth/approle/login' "$STUB_DIR/calls.log" || true)" -eq 0 ]
   [ "$(grep -c 'docker create' "$STUB_DIR/argv.log" || true)" -eq 0 ]
   jq -se 'length == 1 and .[0].outcome == "refused" and .[0].reason == "busy" and .[0].job_id == ""' \
+    "$AGENT_SPOOL_DIR/dispatch/launch/events.jsonl"
+}
+
+@test "an invalid fix concurrency limit writes a refused launch event" {
+  export AGENT_FIX_MAX_CONCURRENT=invalid
+  local prompt
+  prompt=$(fix_prompt "repair this failure")
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai ci/fix "$FIX_SHA" "$prompt"
+  [ "$status" -eq 64 ]
+  [[ $stderr == *"invalid AGENT_FIX_MAX_CONCURRENT"* ]]
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR" ]
+  jq -se 'length == 1 and .[0].outcome == "refused" and
+    (.[0].reason | startswith("invalid ")) and .[0].job_id == ""' \
+    "$AGENT_SPOOL_DIR/dispatch/launch/events.jsonl"
+}
+
+@test "a failed fix concurrency check writes a failed launch event" {
+  export STUB_FIX_PS_FAIL=1
+  local prompt
+  prompt=$(fix_prompt "repair this failure")
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai ci/fix "$FIX_SHA" "$prompt"
+  [ "$status" -eq 1 ]
+  [ "$output" = '{"error":"concurrency check failed"}' ]
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR" ]
+  grep -qx 'docker ps' "$STUB_DIR/calls.log"
+  jq -se 'length == 1 and .[0].outcome == "failed" and
+    .[0].reason == "concurrency check failed" and .[0].job_id == ""' \
     "$AGENT_SPOOL_DIR/dispatch/launch/events.jsonl"
 }
 
