@@ -21,7 +21,12 @@ fi
 # A continuation reuses the job ID, so clear the previous run's marker first.
 notify_marker="$STUB_DIR/ntfy.${3:-}"
 rm -f "$notify_marker"
-"$@" <&0 &
+if [ -n "${STUB_KEEP_WAITER:-}" ]; then
+  # A detached manager ignores hangups after its launcher exits.
+  nohup "$@" <&0 &
+else
+  "$@" <&0 &
+fi
 pid=$!
 printf '%s\n' "$pid" >"$STUB_DIR/waiter.pid"
 if [ -n "${STUB_KEEP_WAITER:-}" ]; then exit 0; fi

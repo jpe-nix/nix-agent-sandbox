@@ -290,6 +290,7 @@ arguments or mounts.
 | `AGENT_ROUTER_BASE_URL` | Router endpoint for profiles with a router key |
 | `AGENT_MODEL` | Qwen Cloud router alias: `qwencloud-fast` (default), `qwencloud-balanced`, or `qwencloud-max` |
 | `AGENT_DISPATCH_STATE_DIR` | job state (default `/var/lib/agent-dispatch`) |
+| `AGENT_SPOOL_DIR` | Launch event spool root (default `/var/lib/agent-sandbox/spool`) |
 | `AGENT_DISPATCH_RETENTION` | seconds a finished job is kept (default 86400) |
 | `AGENT_PATCH_RETENTION` | seconds a saved patch is kept (default 1209600) |
 | `AGENT_PATCH_MAX_BYTES` | size cap of a saved patch (8 MiB default) |

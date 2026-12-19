@@ -28,7 +28,7 @@ setup() {
   cp "$BATS_TEST_DIRNAME/fixtures/cursor-external.json" "$STUB_DIR/"
   export REAL_GIT="$(command -v git)"
   unset STUB_FIX_DIR STUB_FIX_CONTAINERS STUB_FIX_RUNNING_COUNT STUB_FIX_BRANCH_EXISTS \
-    STUB_CONTENTS_404 STUB_BASE_CONTENT STUB_BASE_TOO_LARGE STUB_HEAD_MOVED STUB_DEFAULT_BRANCH \
+    STUB_FIX_PS_FAIL STUB_CONTENTS_404 STUB_BASE_CONTENT STUB_BASE_TOO_LARGE STUB_HEAD_MOVED STUB_DEFAULT_BRANCH \
     STUB_FIX_PR_URL STUB_DOCKER_LOG_FILE STUB_EXIT STUB_SCOPE_REPO \
     STUB_EXIT_SEQUENCE STUB_NTFY_COUNT STUB_EXPECT_RETRYING STUB_CREATE_FAIL_ON STUB_CANCEL_ON_CREATE STUB_CANCEL_ON_START \
     STUB_PR_CREATE_FAIL STUB_PR_DRAFT STUB_PR_VIEW_FAIL STUB_PR_VIEW_EMPTY_URL \
@@ -39,6 +39,7 @@ setup() {
     STUB_REPO_PRIVATE AGENT_PRIVATE_REPO_ALLOWLIST AGENT_MODEL AGENT_PACKAGE_INDEX_URL
   export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
   export AGENT_DISPATCH_STATE_DIR="$BATS_TEST_TMPDIR/state"
+  export AGENT_SPOOL_DIR="$BATS_TEST_TMPDIR/spool"
   export AGENT_DISPATCH_APPROLE_DIR="$BATS_TEST_TMPDIR/approle"
   mkdir -p "$AGENT_DISPATCH_APPROLE_DIR"
   printf 'role-id-value\n' >"$AGENT_DISPATCH_APPROLE_DIR/role_id"
@@ -207,6 +208,108 @@ fix_dispatch() {
 }
 
 FIX_SHA=0123456789abcdef0123456789abcdef01234567
+
+@test "a started container writes one started launch event" {
+  local id events
+  export STUB_NO_WAITER=1 AGENT_MODEL=qwencloud-fast
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se --arg id "$id" 'length == 1 and (.[0] |
+    .event == "agent_launch" and .source == "dispatcher" and
+    .executor == "qwen-code-qwencloud" and .tier == "qwencloud-fast" and .job_id == $id and
+    .phase == "start" and .outcome == "started" and .reason == "" and
+    (.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")))' "$events"
+}
+
+@test "a successful job writes one ok end launch event" {
+  local id events
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  dispatch refresh >/dev/null
+  jq -se 'map(.phase) == ["start", "end"] and .[1].outcome == "ok" and .[1].tier == ""' "$events"
+}
+
+@test "a refused untrusted repository writes only one refused end launch event" {
+  local id events
+  export STUB_REPO_PRIVATE=1
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 1 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se 'length == 1 and .[0].phase == "end" and .[0].outcome == "refused"' "$events"
+  ! grep -q '^docker create' "$STUB_DIR/argv.log"
+}
+
+@test "a bucket read setup failure writes a failed end launch event" {
+  local id events
+  rm "$STUB_DIR/bucket.json"
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 1 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se 'length == 1 and .[0].phase == "end" and .[0].outcome == "failed" and
+    .[0].reason == "bucket read failed"' "$events"
+  ! grep -q '^docker create' "$STUB_DIR/argv.log"
+}
+
+@test "a provider 429 writes a rate_limited end launch event" {
+  local id events
+  printf '%s\n' 'ERROR 429 insufficient_quota' >"$STUB_DIR/container.log"
+  export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_EXIT=1
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se 'map(.phase) == ["start", "end"] and .[1].outcome == "rate_limited" and
+    .[1].reason == "provider rate limit"' "$events"
+}
+
+@test "provider quota evidence writes a quota_exhausted end launch event" {
+  local id events
+  printf '%s\n' 'Request failed: exceeded your current quota' >"$STUB_DIR/container.log"
+  export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_EXIT=1
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se 'map(.phase) == ["start", "end"] and .[1].outcome == "quota_exhausted" and
+    .[1].reason == "provider quota exhausted"' "$events"
+}
+
+@test "a tool usage help line stays a failed end launch event" {
+  local id events
+  printf '%s\n' 'Usage: tool [options]' >"$STUB_DIR/container.log"
+  export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_EXIT=1
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se 'map(.phase) == ["start", "end"] and .[1].outcome == "failed" and
+    .[1].reason == "exit 1"' "$events"
+}
+
+@test "a provider 429 launch event redacts single-label proxy hosts" {
+  local id events
+  printf '%s\n' 'ERROR 429 insufficient_quota via proxy:3128 at http://proxy/route' >"$STUB_DIR/container.log"
+  export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_EXIT=1
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se '.[1].outcome == "rate_limited" and .[1].reason == "provider rate limit"' "$events"
+}
+
+@test "an unwritable launch spool does not fail a successful job" {
+  : >"$AGENT_SPOOL_DIR"
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .state <<<"$output")" = succeeded ]
+  [[ $stderr == *"launch event write failed"* ]]
+}
 
 @test "dispatch-ssh refuses hostile or malformed commands before any side effect" {
   local long c
@@ -2458,6 +2561,35 @@ SH
   [ "$(grep -c 'docker ps' "$STUB_DIR/argv.log")" -eq 1 ]
   [ "$(grep -c 'auth/approle/login' "$STUB_DIR/calls.log" || true)" -eq 0 ]
   [ "$(grep -c 'docker create' "$STUB_DIR/argv.log" || true)" -eq 0 ]
+  jq -se 'length == 1 and .[0].outcome == "refused" and .[0].reason == "busy" and .[0].job_id == ""' \
+    "$AGENT_SPOOL_DIR/dispatch/launch/events.jsonl"
+}
+
+@test "an invalid fix concurrency limit writes a refused launch event" {
+  export AGENT_FIX_MAX_CONCURRENT=invalid
+  local prompt
+  prompt=$(fix_prompt "repair this failure")
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai ci/fix "$FIX_SHA" "$prompt"
+  [ "$status" -eq 64 ]
+  [[ $stderr == *"invalid AGENT_FIX_MAX_CONCURRENT"* ]]
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR" ]
+  jq -se 'length == 1 and .[0].outcome == "refused" and
+    (.[0].reason | startswith("invalid ")) and .[0].job_id == ""' \
+    "$AGENT_SPOOL_DIR/dispatch/launch/events.jsonl"
+}
+
+@test "a failed fix concurrency check writes a failed launch event" {
+  export STUB_FIX_PS_FAIL=1
+  local prompt
+  prompt=$(fix_prompt "repair this failure")
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai ci/fix "$FIX_SHA" "$prompt"
+  [ "$status" -eq 1 ]
+  [ "$output" = '{"error":"concurrency check failed"}' ]
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR" ]
+  grep -qx 'docker ps' "$STUB_DIR/calls.log"
+  jq -se 'length == 1 and .[0].outcome == "failed" and
+    .[0].reason == "concurrency check failed" and .[0].job_id == ""' \
+    "$AGENT_SPOOL_DIR/dispatch/launch/events.jsonl"
 }
 
 @test "continue refuses a fix job and status reports its commit field" {
@@ -2801,7 +2933,7 @@ SH
 }
 
 @test "workflow-only fix ends patch-ready with its diff in the result and nothing published" {
-  local prompt changes patch id status_json
+  local prompt changes patch id status_json events
   prompt=$(fix_prompt "repair this failure")
   changes=$(fix_add_json .github/workflows/x.yml 'name: check')
   patch=$'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml\nnew file mode 100644\n--- /dev/null\n+++ b/.github/workflows/x.yml\n@@ -0,0 +1 @@\n+name: check\n'
@@ -2814,6 +2946,8 @@ SH
   [ "$(jq -r .commit <<<"$output")" = "" ]
   [ "$(jq -r .output <<<"$output")" = "${patch%$'\n'}" ]
   id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se 'map(select(.phase == "end")) | length == 1 and .[0].outcome == "ok"' "$events"
   status_json=$(dispatch status "$id")
   [ "$(jq -r .state <<<"$status_json")" = patch-ready ]
   [ "$(jq -r .output <<<"$status_json")" = "${patch%$'\n'}" ]

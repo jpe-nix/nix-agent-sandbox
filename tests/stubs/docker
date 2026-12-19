@@ -19,6 +19,7 @@ next() {
 
 case "$1" in
   ps)
+    [ "${STUB_FIX_PS_FAIL:-}" != 1 ] || exit 1
     if [ -n "${STUB_FIX_CONTAINERS:-}" ]; then
       printf '%s\n' "$STUB_FIX_CONTAINERS"
     elif [ -n "${STUB_FIX_RUNNING_COUNT:-}" ]; then
