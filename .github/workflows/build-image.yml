@@ -48,7 +48,8 @@ jobs:
           set -euo pipefail
           changed=()
           if [[ "$EVENT_NAME" == pull_request ]]; then
-            mapfile -t changed < <(git diff --name-only "$BASE_SHA" "$GITHUB_SHA")
+            # Deleted paths are left out because a removed file has no check to run.
+            mapfile -t changed < <(git diff --name-only --diff-filter=d "$BASE_SHA" "$GITHUB_SHA")
           fi
           bash scripts/ci-check-scope.sh "$EVENT_NAME" "$GIT_REF" "${changed[@]}"
 

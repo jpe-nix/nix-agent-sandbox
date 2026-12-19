@@ -2,12 +2,15 @@
 {{- $tracker := eq (env "AGENT_TRACKER_ACCESS") "true" -}}
 {{- $model := "" -}}
 {{- if eq (env "AGENT_TOOL") "opencode-local" }}{{ $model = "medium" }}{{ end -}}
-{{- if eq (env "AGENT_TOOL") "opencode-qwen" }}{{ $model = "qwen4-max-preview" }}{{ end -}}
+{{- if or (eq (env "AGENT_TOOL") "opencode-qwen") (eq (env "AGENT_TOOL") "opencode-qwencloud") }}
+{{- $model = env "AGENT_MODEL" -}}
+{{- if not (regexMatch "^[a-z0-9][a-z0-9._-]{0,63}$" $model) }}{{ $model = "qwencloud-fast" }}{{ end -}}
+{{- end -}}
 {{- $context_tokens := env "AGENT_OPENCODE_CONTEXT_TOKENS" -}}
 {{- $output_tokens := env "AGENT_OPENCODE_OUTPUT_TOKENS" -}}
 {{- $limit := "" -}}
 {{- if and (eq (env "AGENT_TOOL") "opencode-local") (regexMatch "^[1-9][0-9]*$" $context_tokens) }}{{ if not (regexMatch "^[1-9][0-9]*$" $output_tokens) }}{{ $output_tokens = "8192" }}{{ end }}{{ $limit = printf `,"limit":{"context":%s,"output":%s}` $context_tokens $output_tokens }}{{ end -}}
-{{- if or (eq (env "AGENT_TOOL") "opencode") (eq (env "AGENT_TOOL") "opencode-local") (eq (env "AGENT_TOOL") "opencode-zai") (eq (env "AGENT_TOOL") "opencode-qwen") -}}
+{{- if or (eq (env "AGENT_TOOL") "opencode") (eq (env "AGENT_TOOL") "opencode-local") (eq (env "AGENT_TOOL") "opencode-qwen") (eq (env "AGENT_TOOL") "opencode-qwencloud") -}}
 {
   {{- if $router_field }}
   {{- if $model }}

@@ -1,3 +1,0 @@
-{{- if eq (env "AGENT_TOOL") "zcode" -}}
-{"mcp":{"servers":{}}}
-{{- end -}}
