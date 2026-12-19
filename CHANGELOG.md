@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.34.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.33.0...v1.34.0) (2026-12-19)
+
+
+### Features
+
+* **dispatch:** write a launch event for every sandbox job attempt ([#299](https://github.com/jpe-nix/nix-agent-sandbox/issues/299)) ([16b5b94](https://github.com/jpe-nix/nix-agent-sandbox/commit/16b5b942c5311d8165878e94891ddd7e909023df))
+
 ## [1.33.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.32.0...v1.33.0) (2026-12-19)
 
 
