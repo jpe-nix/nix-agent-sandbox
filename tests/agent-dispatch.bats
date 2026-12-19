@@ -265,7 +265,7 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   id=$(jq -r .job <<<"$output")
   events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
   jq -se 'map(.phase) == ["start", "end"] and .[1].outcome == "rate_limited" and
-    .[1].reason == "ERROR 429 insufficient_quota"' "$events"
+    .[1].reason == "provider rate limit"' "$events"
 }
 
 @test "provider quota evidence writes a quota_exhausted end launch event" {
@@ -277,7 +277,7 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   id=$(jq -r .job <<<"$output")
   events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
   jq -se 'map(.phase) == ["start", "end"] and .[1].outcome == "quota_exhausted" and
-    .[1].reason == "Request failed: exceeded your current quota"' "$events"
+    .[1].reason == "provider quota exhausted"' "$events"
 }
 
 @test "a tool usage help line stays a failed end launch event" {
@@ -300,8 +300,7 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
-  jq -se '.[1].outcome == "rate_limited" and (. [1].reason | contains("proxy:3128") | not) and
-    (. [1].reason | contains("http://proxy") | not) and (. [1].reason | contains("<redacted>"))' "$events"
+  jq -se '.[1].outcome == "rate_limited" and .[1].reason == "provider rate limit"' "$events"
 }
 
 @test "an unwritable launch spool does not fail a successful job" {
@@ -2934,7 +2933,7 @@ SH
 }
 
 @test "workflow-only fix ends patch-ready with its diff in the result and nothing published" {
-  local prompt changes patch id status_json
+  local prompt changes patch id status_json events
   prompt=$(fix_prompt "repair this failure")
   changes=$(fix_add_json .github/workflows/x.yml 'name: check')
   patch=$'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml\nnew file mode 100644\n--- /dev/null\n+++ b/.github/workflows/x.yml\n@@ -0,0 +1 @@\n+name: check\n'
@@ -2947,6 +2946,8 @@ SH
   [ "$(jq -r .commit <<<"$output")" = "" ]
   [ "$(jq -r .output <<<"$output")" = "${patch%$'\n'}" ]
   id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se 'map(select(.phase == "end")) | length == 1 and .[0].outcome == "ok"' "$events"
   status_json=$(dispatch status "$id")
   [ "$(jq -r .state <<<"$status_json")" = patch-ready ]
   [ "$(jq -r .output <<<"$status_json")" = "${patch%$'\n'}" ]

@@ -1253,7 +1253,7 @@ finalize() {
   reason=$(cat "$rdir/reason" 2>/dev/null || true)
   outcome=failed
   case "$state" in
-    succeeded) outcome=ok ;;
+    succeeded|patch-ready) outcome=ok ;;
     cancelled) reason=cancelled ;;
     timeout) outcome=timeout ;;
     failed)
@@ -1265,10 +1265,10 @@ finalize() {
           ([$lines[] | select(test("(?i)insufficient[[:space:]_-]quota|quota[[:space:]_-]+exceeded|exceeded[[:space:]]+your[[:space:]]+current[[:space:]]+quota|out[[:space:]]+of[[:space:]]+credits|credit[[:space:]]+balance|usage[[:space:]_-]+limits?"))][0]) // ""' "$rdir/log")
         if [[ ${error_line,,} =~ (^|[^0-9])429([^0-9]|$)|rate[\ _-]*limit ]]; then
           outcome=rate_limited
-          reason=$error_line
+          reason='provider rate limit'
         elif [[ ${error_line,,} =~ insufficient[[:space:]_-]quota|quota[[:space:]_-]+exceeded|exceeded[[:space:]]+your[[:space:]]+current[[:space:]]+quota|out[[:space:]]+of[[:space:]]+credits|credit[[:space:]]+balance|usage[[:space:]_-]+limits? ]]; then
           outcome=quota_exhausted
-          reason=$error_line
+          reason='provider quota exhausted'
         fi
       fi
       ;;
