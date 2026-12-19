@@ -24,6 +24,7 @@
   actionlint,
   nixfmt,
   ansible-lint,
+  uv,
 }:
 let
   pythonEnv = python3.withPackages (
@@ -39,6 +40,7 @@ in
 
   checkToolchain = [
     pythonEnv
+    uv
     pre-commit
     yq-go # mikefarah Go yq v4; nixpkgs' plain `yq` is the Python port
     yamllint
@@ -61,6 +63,7 @@ in
     "python3"
     "ruff"
     "shellcheck"
+    "uv"
     "yamllint"
     "yq"
   ];
