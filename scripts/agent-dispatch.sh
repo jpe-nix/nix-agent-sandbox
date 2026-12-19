@@ -1337,6 +1337,7 @@ container_args() {
 # Uses the caller's $names, $bucket, $gh and optional router key.
 deliver() {
   local tmp name value rc=0 repo=${4:-} tracker_access=${5:-true}
+  local package_index_authority
   tmp=$(mktemp -d)
   {
     JOB_REDACT_VALUES=()
@@ -1354,6 +1355,32 @@ deliver() {
       fi
     else
       printf 'GIT_MIRROR_URL=%s\n' "$GIT_MIRROR_URL"
+    fi
+    if [ -n "${AGENT_PACKAGE_INDEX_URL:-}" ]; then
+      if single_line "$AGENT_PACKAGE_INDEX_URL"; then
+        printf 'UV_INDEX_URL=%s\nPIP_INDEX_URL=%s\n' \
+          "$AGENT_PACKAGE_INDEX_URL" "$AGENT_PACKAGE_INDEX_URL"
+        case "${AGENT_PACKAGE_INDEX_URL,,}" in
+          http://*)
+            package_index_authority=${AGENT_PACKAGE_INDEX_URL#*://}
+            package_index_authority=${package_index_authority%%[/?#]*}
+            package_index_authority=${package_index_authority##*@}
+            case "$package_index_authority" in
+              \[* ) ;;
+              *)
+                package_index_authority=${package_index_authority%%:*}
+                if [ -n "$package_index_authority" ]; then
+                  printf 'PIP_TRUSTED_HOST=%s\n' "$package_index_authority"
+                else
+                  rc=1
+                fi
+                ;;
+            esac
+            ;;
+        esac
+      else
+        rc=1
+      fi
     fi
     for name in "${names[@]}"; do
       value=$(credential_value "$name")

@@ -309,6 +309,7 @@ passed as container arguments or mounts.
 | `AGENT_IMAGE`, `AGENT_NETWORK`, `AGENT_PROXY_URL` | As for `agent` |
 | `AGENT_MEMORY`, `AGENT_CPUS` | As for `agent` |
 | `AGENT_PIDS_LIMIT`, `AGENT_TIMEOUT` | As for `agent` |
+| `AGENT_PACKAGE_INDEX_URL` | Optional Python package index; sets `UV_INDEX_URL`, `PIP_INDEX_URL`, and `PIP_TRUSTED_HOST` for HTTP |
 
 Profile fields read: external profile values requested by a tool, and fields
 from the router-key and tracker-token leaves used by the entrypoint.

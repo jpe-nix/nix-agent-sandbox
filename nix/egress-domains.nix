@@ -36,7 +36,9 @@
     "github.com"
     "api.github.com"
     "objects.githubusercontent.com"
+    "codeload.github.com" # GitHub source archives
     "raw.githubusercontent.com"
+    "release-assets.githubusercontent.com" # GitHub release assets
     "ghcr.io"
     "pkg-containers.githubusercontent.com" # ghcr.io blob backend
   ];
