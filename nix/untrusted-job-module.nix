@@ -29,9 +29,9 @@ in
       description = "Approved non-sensitive subset of the dispatcher installation's repositories.";
     };
     liveUrl = lib.mkOption {
-      type = lib.types.nullOr (lib.types.strMatching "https://[^[:space:]]+");
+      type = lib.types.nullOr lib.types.str;
       default = null;
-      description = "SSO URL of the always-on upstream ZCode Web/Server session.";
+      description = "Deprecated. This option has no effect and can be removed.";
     };
     package = lib.mkOption {
       type = lib.types.package;
@@ -39,16 +39,22 @@ in
       description = "The untrusted job runner package.";
     };
   };
-  config = lib.mkIf (!cfg.disabled) {
-    assertions = [
-      {
-        assertion = cfg.allowedRepos != [ ] && cfg.sshHost != null && cfg.liveUrl != null;
-        message = "untrusted-job requires an approved repository list, SSH alias and HTTPS session URL.";
-      }
-    ];
-    home.packages = [ cfg.package ];
-    xdg.configFile."untrusted-job/config.json".text = builtins.toJSON {
-      inherit (cfg) sshHost allowedRepos liveUrl;
-    };
-  };
+  config = lib.mkMerge [
+    {
+      warnings = lib.optional (cfg.liveUrl != null)
+        "programs.untrusted-job.liveUrl has no effect and can be removed.";
+    }
+    (lib.mkIf (!cfg.disabled) {
+      assertions = [
+        {
+          assertion = cfg.allowedRepos != [ ] && cfg.sshHost != null;
+          message = "untrusted-job requires an approved repository list and SSH alias.";
+        }
+      ];
+      home.packages = [ cfg.package ];
+      xdg.configFile."untrusted-job/config.json".text = builtins.toJSON {
+        inherit (cfg) sshHost allowedRepos;
+      };
+    })
+  ];
 }

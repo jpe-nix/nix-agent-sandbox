@@ -283,6 +283,7 @@ arguments or mounts.
 | --- | --- |
 | `BAO_ADDR` | OpenBao endpoint passed to the container |
 | `AGENT_REPO_ALLOWLIST` | Comma-separated repository owner allowlist |
+| `AGENT_PRIVATE_REPO_ALLOWLIST` | Comma-separated exact `owner/repo` list, used only by `--profile trusted-local`; private repositories outside the list are refused, and any malformed entry refuses the whole list (fail closed) |
 | `AGENT_REPO_DENYLIST` | Comma-separated repository owner denylist |
 | `AGENT_DISPATCH_NTFY_TOPIC` | Result and alert topic (`ai-jobs` default) |
 | `AGENT_DISPATCH_NTFY_JOBS` | Post results to ntfy when `1` (default off) |
