@@ -229,15 +229,12 @@
                   bats
                   coreutils
                   jq
-                  nodejs
                 ];
               }
               ''
                 mkdir -p tests
-                cp ${./tests/zcode-web-model.test.mjs} tests/zcode-web-model.test.mjs
                 cp -r ${./scripts} scripts
                 chmod -R u+w tests scripts
-                node --test tests/zcode-web-model.test.mjs
                 UNTRUSTED_JOB_BIN=${client}/bin UNTRUSTED_JOB_SCRIPTS=${./scripts} \
                   bats ${./tests/untrusted-job.bats}
                 touch $out
@@ -315,7 +312,6 @@
               {
                 nativeBuildInputs = [
                   pkgs.jq
-                  pkgs.nodejs_24
                 ];
               }
               ''
@@ -325,30 +321,18 @@
                 cat > egress.json <<'EOF'
                 ${builtins.toJSON (import ./nix/egress-domains.nix)}
                 EOF
-                task_status=0
-                task_output=$(node ${./scripts}/zcode-web-task.mjs 2>&1) || task_status=$?
-                test "$task_status" -eq 64
-                test "$task_output" = "zcode-web-task: usage: zcode-web-task start <workspace-name> | resume <task-id> <workspace-name>"
-                supervisor_status=0
-                supervisor_output=$(env -u ZAI_MODEL node ${./scripts}/zcode-web-supervisor.mjs 2>&1) || supervisor_status=$?
-                test "$supervisor_status" -eq 65
-                test "$supervisor_output" = "zcode-web-supervisor: ZAI_MODEL is missing"
                 jq -e '
-                  .zai.env == ["ZAI_SUBSCRIPTION_KEY"] and
-                  ([to_entries[] | select(.value.batchCapable == true) | .key] | sort) == ["claude-router", "cursor-agent", "dev", "opencode", "opencode-local", "opencode-qwen", "opencode-zai", "qwen", "qwen-code", "zai", "zcode", "zcode-web"] and
-                  .zcode.env == [] and .zcode.trackerAccess == false and
-                  (.zcode | has("routerKeyField") or has("sandboxRouterKeyField") | not) and
-                  ([to_entries[] | select((.key == "zcode" or .key == "opencode" or .key == "opencode-local" or .key == "opencode-qwen" or .key == "claude-router") | not) | .value] | all(has("trackerAccess") | not)) and
+                  ([to_entries[] | select(.value.batchCapable == true) | .key] | sort) == ["claude-router", "cursor-agent", "dev", "opencode", "opencode-local", "opencode-qwen", "opencode-qwencloud", "qwen", "qwen-code", "qwen-code-local", "qwen-code-qwencloud"] and
                   .opencode.trackerAccess == false and .["opencode-local"].trackerAccess == false and
-                  .["opencode-qwen"].trackerAccess == false and
+                  .["opencode-qwen"].trackerAccess == false and .["opencode-qwencloud"].trackerAccess == false and
                   .["claude-router"].trackerAccess == false and
                   .opencode.env == [] and .opencode.routerKeyField == "OPENCODE_ROUTER_KEY" and
                   .opencode.sandboxRouterKeyField == "sandbox_agent_router_llm_router_key" and
                   .["opencode-local"].env == [] and .["opencode-local"].routerKeyField == "OPENCODE_LOCAL_ROUTER_KEY" and
                   .["opencode-local"].sandboxRouterKeyField == "sandbox_agent_local_router_llm_router_key" and
-                  .["opencode-zai"].env == ["ZAI_SUBSCRIPTION_KEY", "ZAI_MODEL"] and
                   .["opencode-qwen"].env == [] and .["opencode-qwen"].routerKeyField == "OPENCODE_ROUTER_KEY" and
                   .["opencode-qwen"].sandboxRouterKeyField == "sandbox_agent_router_llm_router_key" and
+                  .["opencode-qwencloud"] == .["opencode-qwen"] and
                   .["claude-router"].env == [] and .["claude-router"].routerKeyField == "OPENCODE_ROUTER_KEY" and
                   .["claude-router"].sandboxRouterKeyField == "sandbox_agent_router_llm_router_key" and
                   .shell.env == [] and (.shell | has("routerKeyField") or has("ttyLogin") | not) and
@@ -356,14 +340,15 @@
                   .["cursor-agent"].ttyLogin == true and
                   .["qwen-code"].env == [] and .["qwen-code"].routerKeyField == "QWEN_CODE_ROUTER_KEY" and
                   .["qwen-code"].sandboxRouterKeyField == "sandbox_agent_router_llm_router_key" and
+                  .["qwen-code-qwencloud"] == .["qwen-code"] and
+                  .["qwen-code-local"].env == [] and .["qwen-code-local"].routerKeyField == "QWEN_CODE_LOCAL_ROUTER_KEY" and
+                  .["qwen-code-local"].sandboxRouterKeyField == "sandbox_agent_local_router_llm_router_key" and
                   (.["qwen-code"] | has("ttyLogin") | not) and
                   (.["cursor-agent"] | has("routerKeyField") | not) and
-                  ([.zcode, .opencode, .["cursor-agent"]] | all(.ttyLogin == true)) and
-                  ([.["opencode-local"], .["opencode-zai"], .["opencode-qwen"], .["claude-router"]] | all(has("ttyLogin") | not)) and
-                  .["zcode-web"].env == ["ZAI_SUBSCRIPTION_KEY", "ZAI_MODEL", "AGENT_WEB_TOKEN"]
+                  ([.["opencode-local"], .["opencode-qwen"], .["opencode-qwencloud"], .["qwen-code-local"], .["qwen-code-qwencloud"], .["claude-router"]] | all(has("ttyLogin") | not))
                 ' profiles.json >/dev/null
                 jq -e '
-                  .zai == ["api.z.ai", "cdn-zcode.z.ai", "chat.z.ai", "zcode.z.ai"] and
+                  (has("zai") | not) and
                   .cursorAgent == [".cursor.sh", ".cursorapi.com"] and
                   .opencode == ["opencode.ai"] and
                   ([.modelApis[] | select(test("gemini|google"; "i"))] | length) == 0

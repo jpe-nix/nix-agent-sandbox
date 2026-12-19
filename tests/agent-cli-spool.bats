@@ -16,12 +16,14 @@ setup() {
   source <(sed -n '/^spool_mount_flags() {/,/^}/p' "$AGENT_CLI_SOURCE")
 }
 
-@test "host spool mounts ZCode CLI JSONL logs" {
+@test "host spool mounts Claude and Codex session records" {
   local flags
   flags="$(spool_mount_flags run-123)"
 
-  [[ "$flags" == *"${SPOOL_DIR}/run-123/zcode:/home/agent/.zcode/cli/log"* ]]
-  grep -Fq "/spool/run-123/zcode" "$STUB_LOG"
+  [[ "$flags" == *"${SPOOL_DIR}/run-123/claude:/home/agent/.claude/projects"* ]]
+  [[ "$flags" == *"${SPOOL_DIR}/run-123/codex:/home/agent/.codex/sessions"* ]]
+  grep -Fq "/spool/run-123/claude" "$STUB_LOG"
+  grep -Fq "/spool/run-123/codex" "$STUB_LOG"
 }
 
 @test "sweep is retired: exits before any container and names the dispatcher" {
@@ -56,10 +58,10 @@ setup() {
   # shellcheck disable=SC1090
   source <(sed -n '/^env_flags() {/,/^}/p' "$AGENT_CLI_SOURCE")
   local tool flags
-  for tool in zcode opencode cursor-agent qwen claude; do
+  for tool in opencode opencode-qwencloud cursor-agent qwen-code-qwencloud qwen-code opencode-qwen claude; do
     flags="$(env_flags "$tool")"
     [[ "$flags" != *GH_TOKEN=* ]]
     [[ "$flags" != *GITHUB_TOKEN=* ]]
   done
-  [[ "$(env_flags zcode)" == *"AGENT_ROUTER_KEY=sentinel-router"* ]]
+  [[ "$(env_flags opencode)" == *"AGENT_ROUTER_KEY=sentinel-router"* ]]
 }

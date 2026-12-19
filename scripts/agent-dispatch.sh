@@ -3,8 +3,7 @@
 #
 # Runs on the sandbox Docker host. A repo job is one disposable container plus
 # one named Docker volume, `agent-job-<id>`, mounted at /home/agent/work. A
-# repo-less zcode terminal gets a read-only public-mirror workspace. Every verb
-# prints one JSON object on stdout.
+# Every verb prints one JSON object on stdout.
 #
 #   start <tool> <owner/repo> <prompt>
 #   start --tty <tool> [owner/repo]
@@ -26,8 +25,8 @@
 # `--tty` runs the same job attached to the caller's terminal: the container
 # gets a TTY, and the dispatcher attaches to it after the waiter takes over.
 # A tool whose profile sets ttyLogin signs in by hand inside the session and
-# gets no router key. Only public repositories whose default branch requires
-# a pull request are accepted.
+# gets no router key. Untrusted repositories must have a public default branch
+# with an active pull-request ruleset; trusted local access is checked separately.
 
 export LC_ALL=C
 set +x
@@ -37,7 +36,6 @@ IMAGE="${AGENT_IMAGE:-ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest}"
 STATE_DIR="${AGENT_DISPATCH_STATE_DIR:-/var/lib/agent-dispatch}"
 APPROLE_DIR="${AGENT_DISPATCH_APPROLE_DIR:-/etc/agent-dispatch/approle}"
 BUCKET=secret/data/apps/open-llm
-ZAI_BUCKET=secrets-external/data/ai/saas/zai
 CURSOR_BUCKET=secrets-external/data/ai/saas/cursor
 GITHUB_API=https://api.github.com
 MAX_TEXT=16384
@@ -58,7 +56,7 @@ usage:
   agent-dispatch refresh
   agent-dispatch check
 
-tools: zcode, opencode, opencode-local, opencode-zai, opencode-qwen, cursor-agent, qwen-code, claude-router
+tools: opencode, opencode-local, opencode-qwencloud, opencode-qwen, cursor-agent, qwen-code-qwencloud, qwen-code, qwen-code-local, claude-router
 fix-only tool: shell (runs the prompt as a bash command)
 EOF
   exit 64
@@ -72,9 +70,32 @@ refuse() {
 # --- Argument validation (the only validator; dispatch-ssh relies on it) ---
 valid_tool() {
   case "$1" in
-    zcode | opencode | opencode-local | opencode-zai | opencode-qwen | cursor-agent | qwen-code | claude-router) ;;
+    opencode | opencode-local | opencode-qwencloud | opencode-qwen | cursor-agent | qwen-code-qwencloud | qwen-code | qwen-code-local | claude-router) ;;
     *) return 1 ;;
   esac
+}
+
+tool_profile() {
+  case "$1" in
+    qwen-code | qwen-code-qwencloud) printf '%s' qwen-code-qwencloud ;;
+    opencode-qwen | opencode-qwencloud) printf '%s' opencode-qwencloud ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+qwen_cloud_tool() {
+  case "$1" in
+    qwen-code | qwen-code-qwencloud | opencode-qwen | opencode-qwencloud) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+local_tool() {
+  [[ $1 == *-local ]]
+}
+
+valid_model_alias() {
+  [[ $1 =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] && single_line "$1"
 }
 
 # GitHub owner: alphanumerics and inner hyphens. Repo: [A-Za-z0-9._-], never
@@ -214,15 +235,13 @@ bao_revoke_wrap() {
 sandbox_role_for() {
   local tool=$1 mode=$2
   case "$tool:$mode" in
-    zcode:fix) printf '%s' "${AGENT_SANDBOX_ZCODE_READ_ROLE:-sandbox-zcode-read}" ;;
-    zcode:*) printf '%s' "${AGENT_SANDBOX_ZCODE_WRITE_ROLE:-sandbox-zcode-write}" ;;
-    opencode:fix | opencode-local:fix | opencode-qwen:fix | claude-router:fix)
+    opencode:fix | opencode-local:fix | opencode-qwen:fix | opencode-qwencloud:fix | claude-router:fix)
       printf '%s' "${AGENT_SANDBOX_OPENCODE_READ_ROLE:-sandbox-opencode-read}" ;;
-    opencode:* | opencode-local:* | opencode-qwen:* | claude-router:*)
+    opencode:* | opencode-local:* | opencode-qwen:* | opencode-qwencloud:* | claude-router:*)
       printf '%s' "${AGENT_SANDBOX_OPENCODE_WRITE_ROLE:-sandbox-opencode-write}" ;;
-    opencode-zai:fix)
+    qwen-code-local:fix | qwen-code-qwencloud:fix | qwen-code:fix)
       printf '%s' "${AGENT_SANDBOX_READ_ROLE:-sandbox-agent-read}" ;;
-    opencode-zai:*)
+    qwen-code-local:* | qwen-code-qwencloud:* | qwen-code:*)
       printf '%s' "${AGENT_SANDBOX_WRITE_ROLE:-sandbox-agent-write}" ;;
     cursor-agent:fix) printf '%s' "${AGENT_SANDBOX_CURSOR_READ_ROLE:-sandbox-cursor-read}" ;;
     cursor-agent:*) printf '%s' "${AGENT_SANDBOX_CURSOR_WRITE_ROLE:-sandbox-cursor-write}" ;;
@@ -286,18 +305,12 @@ field() {
   jq -r --arg k "$1" '.data.data[$k] // empty' <<<"$bucket"
 }
 
-external_field() {
-  jq -r --arg k "$1" '.data.data[$k] // empty' <<<"$external_bucket"
-}
-
 cursor_external_field() {
   jq -r --arg k "$1" '.data.data[$k] // empty' <<<"$cursor_external_bucket"
 }
 
 credential_value() {
   case "$1" in
-    ZAI_SUBSCRIPTION_KEY) external_field ZAI_API_KEY ;;
-    ZAI_MODEL) external_field ZAI_MODEL ;;
     CURSOR_API_KEY) cursor_external_field api_key ;;
     *) field "$1" ;;
   esac
@@ -321,17 +334,40 @@ gh_get() {
     "$GITHUB_API/$2"
 }
 
-# repo_guard <token> <repo>: prints why the repo is refused, or nothing. Only
-# a public repository whose default branch has an active ruleset requiring a
-# pull request runs here, so a job can reach the default branch only through
-# a reviewed PR. Classic branch protection is not readable with the job
-# token and does not count.
+private_repo_allowlisted() {
+  local repo=$1 entry listed=false
+  local -a private_repos
+  [ -n "${AGENT_PRIVATE_REPO_ALLOWLIST:-}" ] || return 1
+  IFS=, read -r -a private_repos <<<"$AGENT_PRIVATE_REPO_ALLOWLIST"
+  [ "${#private_repos[@]}" -gt 0 ] || return 1
+  for entry in "${private_repos[@]}"; do
+    valid_repo "$entry" || return 1
+    [ "${entry,,}" != "${repo,,}" ] || listed=true
+  done
+  [ "$listed" = true ]
+}
+
+# repo_guard <token> <repo> <allow-private>: prints why the repo is refused,
+# or nothing. Visibility is taken from the scoped GitHub response, never from
+# caller environment. Every accepted repository still needs an active
+# pull-request ruleset on its default branch.
 repo_guard() {
-  local resp="" branch rules=""
+  local resp="" branch rules="" visibility
   resp=$(gh_get "$1" "repos/$2") || true
-  if ! jq -e '.private == false and .visibility == "public"' <<<"$resp" >/dev/null 2>&1; then
+  visibility=$(jq -r 'if .private == false and .visibility == "public" then
+      "public"
+    elif .private == true and (.visibility == "private" or .visibility == "internal") then
+      "private"
+    else "unknown" end' <<<"$resp" 2>/dev/null || printf '%s' unknown)
+  if [ "$visibility" = unknown ]; then
     echo "private or unknown repository refused: $2"
     return
+  fi
+  if [ "$visibility" = private ]; then
+    if [ "${3:-0}" != 1 ] || ! private_repo_allowlisted "$2"; then
+      echo "private repository refused: exact host private-repository allowlist required: $2"
+      return
+    fi
   fi
   branch=$(jq -r '.default_branch // empty | @uri' <<<"$resp")
   rules=$(gh_get "$1" "repos/$2/rules/branches/$branch") || true
@@ -424,27 +460,20 @@ job_json() {
     --argjson changes "$(cat "$rdir/changes.json" 2>/dev/null || echo null)" \
     --rawfile output "$output_file" \
     --argjson runs "$run" --argjson duration "$((ended - started))" \
-    '. + {state: $state, reason: $reason, pr: $pr, runs: $runs, duration: $duration, commit: $commit,
+    'del(.model) | . + {state: $state, reason: $reason, pr: $pr, runs: $runs, duration: $duration, commit: $commit,
       changes: $changes, output: $output}' \
     "$dir/job.json"
 }
 
 # The fixed-format result. Every value was validated or generated here; no
-# model output reaches it. A server fallback adds its source as a final line.
+# model output reaches it.
 result_lines() {
-  local dir="$STATE_DIR/$1" rdir="$STATE_DIR/$1/runs/$2" started ended fallback_from
+  local dir="$STATE_DIR/$1" rdir="$STATE_DIR/$1/runs/$2" started ended
   started=$(cat "$rdir/started")
   ended=$(cat "$rdir/ended")
-  fallback_from=$(job_get "$1" '.fallback_from // empty')
-  if [ -n "$fallback_from" ]; then
-    printf 'job: %s\ntool: %s\nrepo: %s\nstate: %s\npr: %s\nduration: %ss\nfallback_from: %s\n' \
-      "$1" "$(job_get "$1" .tool)" "$(job_get "$1" .repo)" "$(cat "$rdir/state")" \
-      "$(cat "$dir/pr_url" 2>/dev/null || echo none)" "$((ended - started))" "$fallback_from"
-  else
-    printf 'job: %s\ntool: %s\nrepo: %s\nstate: %s\npr: %s\nduration: %ss\n' \
-      "$1" "$(job_get "$1" .tool)" "$(job_get "$1" .repo)" "$(cat "$rdir/state")" \
-      "$(cat "$dir/pr_url" 2>/dev/null || echo none)" "$((ended - started))"
-  fi
+  printf 'job: %s\ntool: %s\nrepo: %s\nstate: %s\npr: %s\nduration: %ss\n' \
+    "$1" "$(job_get "$1" .tool)" "$(job_get "$1" .repo)" "$(cat "$rdir/state")" \
+    "$(cat "$dir/pr_url" 2>/dev/null || echo none)" "$((ended - started))"
 }
 
 post_ntfy() {
@@ -602,7 +631,7 @@ publish_fix_token() {
   local max_bytes="${AGENT_PUBLISH_MAX_BYTES:-8388608}" max_files="${AGENT_FIX_MAX_FILES:-20}"
   local tmp listing member previous path base64_file base_json new_json api_path suppression_rc changes
   local branch sha headline attempt tier signature body resp rc oid created=0 default_branch pr_url pr_number pr_repo repo
-  local tool router_key_field name value external_bucket="" cursor_external_bucket="" need_zai=0 need_cursor=0 patch_ready_only=${7:-0}
+  local tool profile router_key_field name value cursor_external_bucket="" need_cursor=0 patch_ready_only=${7:-0}
   local -a credential_names=() credential_values=()
   local -a members=()
   tmp=$(mktemp -d)
@@ -664,14 +693,11 @@ publish_fix_token() {
     return 1
   fi
   tool=$(job_get "$id" .tool)
-  mapfile -t credential_names < <(jq -r --arg t "$tool" '.[$t].env[]?' <<<"$AGENT_TASK_PROFILES")
+  profile=$(tool_profile "$tool")
+  mapfile -t credential_names < <(jq -r --arg t "$profile" '.[$t].env[]?' <<<"$AGENT_TASK_PROFILES")
   for name in "${credential_names[@]}"; do
-    case "$name" in ZAI_SUBSCRIPTION_KEY | ZAI_MODEL) need_zai=1 ;; esac
     [ "$name" != CURSOR_API_KEY ] || need_cursor=1
   done
-  if [ "$need_zai" -eq 1 ]; then
-    external_bucket=$(bao_req GET "$ZAI_BUCKET" "${6:-}") || external_bucket=""
-  fi
   if [ "$need_cursor" -eq 1 ]; then
     cursor_external_bucket=$(read_cursor_bucket "$(sandbox_role_for "$tool" fix)" "${6:-}") || cursor_external_bucket=""
   fi
@@ -684,7 +710,7 @@ publish_fix_token() {
     fi
     credential_values+=("$value")
   done
-  router_key_field=$(jq -r --arg t "$tool" '.[$t].routerKeyField // empty' <<<"$AGENT_TASK_PROFILES")
+  router_key_field=$(jq -r --arg t "$profile" '.[$t].routerKeyField // empty' <<<"$AGENT_TASK_PROFILES")
   if [ -n "$router_key_field" ]; then
     value=$(field "$router_key_field")
     if [ -z "$value" ] || [[ $value == *$'\n'* ]] || [[ $value == *$'\r'* ]]; then
@@ -805,7 +831,7 @@ publish_fix_token() {
       return 1
     fi
   done <"$tmp/paths"
-  unset external_bucket cursor_external_bucket value
+  unset cursor_external_bucket value
   credential_values=()
   if ! fix_gitleaks "$tmp/scan"; then
     echo "guard: gitleaks" >"$rdir/reason"
@@ -1111,67 +1137,6 @@ patch_ready_for_guard() {
   echo "workflow paths need a trusted publisher" >"$rdir/reason"
 }
 
-# fallback_eligible <id> <run> <exit-code>: true when a rate-limited first
-# zcode batch run gets one same-job retry; sets FALLBACK_TOOL.
-fallback_eligible() {
-  local id=$1 run=$2 code=$3 fallback_tool
-  FALLBACK_TOOL=""
-  [ "$run" = 1 ] && [ "$code" = 76 ] || return 1
-  [ "$(job_get "$id" .tty)" = false ] || return 1
-  [ "$(job_get "$id" '(.mode // "start")')" = start ] || return 1
-  [ "$(job_get "$id" .tool)" = zcode ] || return 1
-  [ -z "$(job_get "$id" '.fallback_from // empty')" ] || return 1
-  [ -f "$STATE_DIR/$id/runs/1/prompt" ] || return 1
-  fallback_tool=${AGENT_DISPATCH_FALLBACK_TOOL-qwen-code}
-  [ -n "$fallback_tool" ] && valid_tool "$fallback_tool" || return 1
-  jq -e --arg t "$fallback_tool" '.[$t].batchCapable == true' \
-    <<<"$AGENT_TASK_PROFILES" >/dev/null || return 1
-  FALLBACK_TOOL=$fallback_tool
-}
-
-# fallback_not_started <id> <run> <token> <detail>: settle a fallback that
-# never launched as failed and post the result once.
-fallback_not_started() {
-  local id=$1 run=$2 tok=$3 detail=$4 rdir now
-  rdir="$STATE_DIR/$id/runs/$run"
-  if [ ! -d "$rdir" ]; then
-    run=1
-    rdir="$STATE_DIR/$id/runs/1"
-  fi
-  mkdir -p "$rdir/final"
-  now=$(date +%s)
-  [ -f "$rdir/started" ] || echo "$now" >"$rdir/started"
-  echo "fallback did not start: $detail" >"$rdir/reason"
-  echo "$now" >"$rdir/ended"
-  echo failed >"$rdir/state"
-  rm -f "$STATE_DIR/$id/runs/1/prompt"
-  job_json "$id" | jq -c 'del(.output)' >>"$STATE_DIR/jobs.jsonl" || true
-  notify "$id" "$run" "$tok" ||
-    echo "agent-dispatch: $id: result notification incomplete" >&2
-}
-
-# settle_stale_retry <id> <run-dir>: fail a retry whose manager did not start.
-# Refresh sends no notification because the job token lives only in the manager's memory.
-settle_stale_retry() {
-  local id=$1 rdir=$2 manager_pid ended now
-  manager_pid=$(cat "$STATE_DIR/$id/manager/pid" 2>/dev/null || true)
-  if [[ $manager_pid =~ ^[0-9]+$ ]] && kill -0 "$manager_pid" 2>/dev/null; then
-    return 1
-  fi
-  if [ -z "$manager_pid" ]; then
-    ended=$(cat "$rdir/ended" 2>/dev/null || true)
-    if [[ $ended =~ ^[0-9]+$ ]]; then
-      now=$(date +%s)
-      [ $((now - ended)) -ge 60 ] || return 1
-    fi
-  fi
-  echo "fallback did not start: job manager unavailable after retrying" >"$rdir/reason"
-  echo failed >"$rdir/state"
-  rm -f "$STATE_DIR/$id/runs/1/prompt"
-  job_json "$id" | jq -c 'del(.output)' >>"$STATE_DIR/jobs.jsonl" || true
-  return 0
-}
-
 redact_log_values() {
   local line value
   while IFS= read -r line || [ -n "$line" ]; do
@@ -1227,13 +1192,6 @@ finalize() {
   else
     state=failed
     echo "exit ${code:-unknown}" >"$rdir/reason"
-    if fallback_eligible "$id" "$run" "$code"; then state=retrying; fi
-  fi
-  if [ "$state" = failed ] && [ "$run" -gt 1 ] &&
-    [ "$(job_get "$id" '.fallback_from // empty')" = zcode ] &&
-    [ "$(cat "$rdir/state" 2>/dev/null || true)" != running ]; then
-    reason=$(cat "$rdir/reason" 2>/dev/null || echo "launch failed")
-    echo "fallback did not start: $reason" >"$rdir/reason"
   fi
   if [ -n "$cid" ]; then
     if [ "$mode" != fix ] && [ -n "$(job_get "$id" .repo)" ]; then
@@ -1266,7 +1224,7 @@ finalize() {
   # before the state file, which is the signal that the run has settled.
   job_json "$id" | jq -c --arg state "$state" 'del(.output) | .state = $state' >>"$STATE_DIR/jobs.jsonl" || true
   echo "$state" >"$rdir/state"
-  if [ -n "$tok" ] && [ "$state" != retrying ]; then
+  if [ -n "$tok" ]; then
     notify "$id" "$run" "$tok" || echo "agent-dispatch: $id: result notification incomplete" >&2
   fi
 }
@@ -1292,7 +1250,8 @@ abort_login() {
 # the `docker create` arguments, into $args. Only non-secret values appear
 # here.
 container_args() {
-  local proxy="${AGENT_PROXY_URL:-http://proxy:3128}" workspace
+  local proxy="${AGENT_PROXY_URL:-http://proxy:3128}" workspace profile model
+  profile=$(tool_profile "$3")
   args=(
     --name "agent-$1-$2"
     --label "agent-dispatch.job=$1"
@@ -1304,7 +1263,7 @@ container_args() {
     -e "NO_PROXY=127.0.0.1,localhost,::1"
     -e "no_proxy=127.0.0.1,localhost,::1"
     -e "AGENT_TOOL=$3"
-    -e "AGENT_PROFILE=$3"
+    -e "AGENT_PROFILE=$profile"
     -e "AGENT_RUN_ID=$1"
     --memory "${AGENT_MEMORY:-$AGENT_MEMORY_DEFAULT}"
     --cpus "${AGENT_CPUS:-$AGENT_CPUS_DEFAULT}"
@@ -1329,6 +1288,11 @@ container_args() {
   fi
   if [ "$5" = 1 ]; then args+=(-e AGENT_CONTINUE=1); fi
   if [ "$6" = 1 ]; then args+=(--interactive --tty -e AGENT_TTY=1); fi
+  model=$(job_get "$1" 'if has("model") then .model else null end')
+  if [ "$model" = null ]; then model=${AGENT_MODEL:-}; fi
+  if qwen_cloud_tool "$3" && valid_model_alias "$model"; then
+    args+=(-e "AGENT_MODEL=$model")
+  fi
   args+=("$IMAGE")
 }
 
@@ -1406,32 +1370,37 @@ deliver() {
 # the run to a detached waiter. Prints the job JSON; fails closed.
 run_job() {
   local id=$1 run=$2 prompt=$3 rdir="$STATE_DIR/$1/runs/$2"
-  local tool repo mode tty tty_login cont=0 login tok lease bucket external_bucket="" cursor_external_bucket="" mint gh="" budget cid name request tracker_access
+  local tool repo profile mode tty tty_login trusted_local=0 cont=0 login tok lease bucket cursor_external_bucket="" mint gh="" budget cid name request tracker_access
   local router_key_field="" sandbox_role_id="" sandbox_wrapped_secret_id="" sandbox_role="" role_response wrapped_response reason value
   local -a names args
   JOB_REDACT_VALUES=()
   tool=$(job_get "$id" .tool)
+  profile=$(tool_profile "$tool")
   repo=$(job_get "$id" .repo)
   mode=$(job_get "$id" '(.mode // "start")')
   tty=$(job_get "$id" 'if .tty then 1 else 0 end')
+  if [ "$(job_get "$id" '(.trust_profile // "")')" = trusted-local ] || \
+    { [ "$mode" = fix ] && local_tool "$tool"; }; then
+    trusted_local=1
+  fi
   # A terminal session of a login tool: the user signs in by hand, so the
   # container gets no router key and no provider key.
   tty_login=0
-  if [ "$tty" = 1 ] && jq -e --arg t "$tool" '.[$t].ttyLogin == true' <<<"$AGENT_TASK_PROFILES" >/dev/null; then
+  if [ "$tty" = 1 ] && jq -e --arg t "$profile" '.[$t].ttyLogin == true' <<<"$AGENT_TASK_PROFILES" >/dev/null; then
     tty_login=1
   fi
-  if ! jq -e --arg t "$tool" 'has($t)' <<<"$AGENT_TASK_PROFILES" >/dev/null; then
+  if ! jq -e --arg t "$profile" 'has($t)' <<<"$AGENT_TASK_PROFILES" >/dev/null; then
     abort "$id" "$run" "no task profile for $tool"
     return 1
   fi
-  if ! jq -e --arg t "$tool" '
+  if ! jq -e --arg t "$profile" '
     (.[$t] | type == "object") and
     (if (.[$t] | has("trackerAccess")) then (.[$t].trackerAccess | type == "boolean") else true end)
   ' <<<"$AGENT_TASK_PROFILES" >/dev/null; then
     abort "$id" "$run" "task profile trackerAccess must be boolean"
     return 1
   fi
-  tracker_access=$(jq -r --arg t "$tool" \
+  tracker_access=$(jq -r --arg t "$profile" \
     'if (.[$t] | has("trackerAccess")) then .[$t].trackerAccess else true end' \
     <<<"$AGENT_TASK_PROFILES")
   if [ "$tty_login" = 1 ]; then tracker_access=true; fi
@@ -1459,16 +1428,7 @@ run_job() {
     abort "$id" "$run" "bucket read failed" "$tok"
     return 1
   }
-  mapfile -t names < <(jq -r --arg t "$tool" '.[$t].env[]?' <<<"$AGENT_TASK_PROFILES")
-  for name in "${names[@]}"; do
-    if [ "$name" = ZAI_SUBSCRIPTION_KEY ] || [ "$name" = ZAI_MODEL ]; then
-      external_bucket=$(bao_req GET "$ZAI_BUCKET" "$tok") || {
-        abort "$id" "$run" "external credential read failed" "$tok"
-        return 1
-      }
-      break
-    fi
-  done
+  mapfile -t names < <(jq -r --arg t "$profile" '.[$t].env[]?' <<<"$AGENT_TASK_PROFILES")
   if [ "$tty_login" = 1 ]; then names=(); fi
   for name in "${names[@]}"; do
     value=$(credential_value "$name")
@@ -1478,7 +1438,7 @@ run_job() {
       return 1
     fi
   done
-  router_key_field=$(jq -r --arg t "$tool" '.[$t].routerKeyField // empty' <<<"$AGENT_TASK_PROFILES")
+  router_key_field=$(jq -r --arg t "$profile" '.[$t].routerKeyField // empty' <<<"$AGENT_TASK_PROFILES")
   if [ "$tty_login" = 1 ]; then router_key_field=""; fi
   if [ -n "$router_key_field" ]; then
     if [ -z "${AGENT_ROUTER_BASE_URL:-}" ] || [[ $AGENT_ROUTER_BASE_URL == *$'\n'* ]] || \
@@ -1510,10 +1470,12 @@ run_job() {
       return 1
     }
   else
-  reason=$(repo_write_guard "$repo" "$tok") || {
-    abort "$id" "$run" "$reason" "$tok"
-    return 1
-  }
+  if [ "$trusted_local" != 1 ]; then
+    reason=$(repo_write_guard "$repo" "$tok") || {
+      abort "$id" "$run" "$reason" "$tok"
+      return 1
+    }
+  fi
   # One repo, contents + pull requests only (no workflow edits). The
   # org name and repository travel as strings, the form the policy matches.
   mint=$(bao_req POST github-agents/token "$tok" "$(jq -cn --arg o "${repo%%/*}" --arg r "${repo#*/}" \
@@ -1529,7 +1491,7 @@ run_job() {
     abort "$id" "$run" "github token is not scoped to exactly $repo" "$tok"
     return 1
   fi
-  reason=$(repo_guard "$gh" "$repo")
+  reason=$(repo_guard "$gh" "$repo" "$trusted_local")
   if [ -n "$reason" ]; then
     gh_revoke "$gh"
     abort "$id" "$run" "$reason" "$tok"
@@ -1612,7 +1574,7 @@ run_job() {
   }
   # A cancel that landed after the check above could not kill a container that had not started.
   if [ -e "$rdir/cancel" ]; then docker kill "$cid" >/dev/null 2>&1 || true; fi
-  unset bucket external_bucket cursor_external_bucket value role_response wrapped_response sandbox_role_id sandbox_wrapped_secret_id
+  unset bucket cursor_external_bucket value role_response wrapped_response sandbox_role_id sandbox_wrapped_secret_id
   echo running >"$rdir/state"
 
   if [ "$JOB_MANAGER" -eq 1 ]; then
@@ -1693,7 +1655,7 @@ wait_run() {
 # The manager owns the token for the job's lifetime. Continue requests are
 # non-secret prompt files in new run directories; the token never touches disk.
 job_loop() {
-  local id=$1 run=$2 tok="" credential rdir latest next prompt now idle_until manager_dir fallback_tool
+  local id=$1 run=$2 tok="" credential rdir latest next prompt now idle_until manager_dir
   manager_dir="$STATE_DIR/$id/manager"
   IFS= read -r tok || true
   JOB_REDACT_VALUES=()
@@ -1713,52 +1675,6 @@ job_loop() {
     if [ ! -d "$rdir/final" ] && [ -f "$rdir/cid" ]; then
       wait_run "$id" "$run" "$tok"
       [ "$JOB_ENDED" -eq 0 ] || break
-      if [ "$(cat "$rdir/state" 2>/dev/null || true)" = retrying ]; then
-        if fallback_eligible "$id" "$run" "$(cat "$rdir/exit" 2>/dev/null || true)"; then
-          fallback_tool=$FALLBACK_TOOL
-          if [ -e "$rdir/cancel" ]; then
-            echo "cancelled before fallback start" >"$rdir/reason"
-            date +%s >"$rdir/ended"
-            echo cancelled >"$rdir/state"
-            job_json "$id" | jq -c 'del(.output)' >>"$STATE_DIR/jobs.jsonl" || true
-            notify "$id" "$run" "$tok" ||
-              echo "agent-dispatch: $id: result notification incomplete" >&2
-            rm -f "$rdir/prompt"
-            break
-          fi
-          prompt=$(cat "$rdir/prompt"; printf '.')
-          prompt=${prompt%.}
-          next=$((run + 1))
-          if mkdir "$STATE_DIR/$id/runs/$next"; then
-            date +%s >"$STATE_DIR/$id/runs/$next/started"
-            # A cancel that reached run 1 after the check above carries over; cancel checks for this run after writing.
-            if [ -e "$rdir/cancel" ]; then : >"$STATE_DIR/$id/runs/$next/cancel"; fi
-            if jq --arg tool "$fallback_tool" \
-              '.tool = $tool | .fallback_from = "zcode"' \
-              "$STATE_DIR/$id/job.json" >"$STATE_DIR/$id/job.json.tmp" &&
-              chmod 600 "$STATE_DIR/$id/job.json.tmp" &&
-              mv "$STATE_DIR/$id/job.json.tmp" "$STATE_DIR/$id/job.json"; then
-              rm -f "$rdir/prompt"
-              echo "agent-dispatch: $id: retrying zcode with $fallback_tool" >&2
-              run=$next
-              if ! run_job "$id" "$run" "$prompt" "$tok" &&
-                [ ! -d "$STATE_DIR/$id/runs/$run/final" ]; then
-                fallback_not_started "$id" "$run" "$tok" "dispatcher refused the fallback run"
-              fi
-              continue
-            fi
-            rm -f "$STATE_DIR/$id/job.json.tmp"
-            rmdir "$STATE_DIR/$id/runs/$next" 2>/dev/null || true
-            fallback_not_started "$id" "$next" "$tok" "job metadata update failed"
-          else
-            fallback_not_started "$id" "$next" "$tok" "fallback run directory could not be created"
-          fi
-          # The run fallback_not_started settled, so a continue sent meanwhile stays newer.
-          if [ -d "$STATE_DIR/$id/runs/$next" ]; then run=$next; fi
-        else
-          fallback_not_started "$id" "$run" "$tok" "fallback eligibility was lost before start"
-        fi
-      fi
       rm -f "$STATE_DIR/$id/runs/1/prompt"
     fi
     idle_until=$(($(date +%s) + JOB_TOKEN_TTL))
@@ -1842,7 +1758,7 @@ parse_fix_prompt() {
 }
 
 cmd_start() {
-  local tty=0 tool repo="" prompt="" id dir reason
+  local tty=0 trust_profile="" model="" model_set=0 tool profile repo="" prompt="" id dir reason
   if [ "${1:-}" = --tty ]; then
     tty=1
     shift
@@ -1854,25 +1770,68 @@ cmd_start() {
       *) usage ;;
     esac
   else
-    [ $# -eq 3 ] || usage
-    tool=$1 repo=$2 prompt=$3
+    while [ "${1:-}" = --profile ] || [ "${1:-}" = --model ]; do
+      case "$1" in
+        --profile)
+          [ -z "$trust_profile" ] && [ "${2:-}" = trusted-local ] || refuse "unknown start profile"
+          trust_profile=$2
+          shift 2
+          ;;
+        --model)
+          [ "$model_set" -eq 0 ] && [ $# -ge 2 ] || refuse "invalid AGENT_MODEL"
+          model=$2
+          model_set=1
+          shift 2
+          ;;
+      esac
+    done
+    [ $# -ge 1 ] || usage
+    tool=$1
+    shift
+    while [ "${1:-}" = --profile ] || [ "${1:-}" = --model ]; do
+      case "$1" in
+        --profile)
+          [ -z "$trust_profile" ] && [ "${2:-}" = trusted-local ] || refuse "unknown start profile"
+          trust_profile=$2
+          shift 2
+          ;;
+        --model)
+          [ "$model_set" -eq 0 ] && [ $# -ge 2 ] || refuse "invalid AGENT_MODEL"
+          model=$2
+          model_set=1
+          shift 2
+          ;;
+      esac
+    done
+    [ $# -eq 2 ] || usage
+    repo=$1 prompt=$2
   fi
   valid_tool "$tool" || refuse "unknown tool"
+  profile=$(tool_profile "$tool")
+  if [ "$model_set" -eq 1 ]; then
+    qwen_cloud_tool "$tool" || refuse "AGENT_MODEL is only supported for Qwen Cloud tools"
+    valid_model_alias "$model" || refuse "invalid AGENT_MODEL"
+  elif qwen_cloud_tool "$tool" && valid_model_alias "${AGENT_MODEL:-}"; then
+    model=$AGENT_MODEL
+  fi
+  if [ -n "$trust_profile" ] && ! local_tool "$tool"; then
+    refuse "trusted-local profile requires a -local tool"
+  fi
   if [ -n "$repo" ]; then
     valid_repo "$repo" || refuse "invalid owner/repo"
     reason=$(repo_scope_guard "$repo")
     [ -z "$reason" ] || refuse "$reason"
   else
-    [ "$tty" = 1 ] && [ "$tool" = zcode ] || refuse "repo-less terminal sessions are only available for zcode"
+    refuse "terminal sessions require an owner/repo"
   fi
   if [ "$tty" = 0 ]; then
     valid_text "$prompt" || refuse "invalid prompt"
     [[ ${prompt%%$'\n'*} != CI-RESOLVER* ]] || refuse "CI-RESOLVER header requires fix"
     # A batch job needs a profile the operator marks batchCapable.
-    jq -e --arg t "$tool" '.[$t].batchCapable == true' \
+    jq -e --arg t "$profile" '.[$t].batchCapable == true' \
       <<<"$AGENT_TASK_PROFILES" >/dev/null || refuse "$tool runs only as a terminal session (--tty)"
   else
-    jq -e --arg t "$tool" '.[$t].ttyLogin == true' \
+    jq -e --arg t "$profile" '.[$t].ttyLogin == true' \
       <<<"$AGENT_TASK_PROFILES" >/dev/null || refuse "$tool has no terminal session"
   fi
   id="j-$(rand_hex 8)"
@@ -1887,8 +1846,8 @@ cmd_start() {
       refuse "could not secure original prompt"
     fi
   fi
-  jq -n --arg job "$id" --arg tool "$tool" --arg repo "$repo" \
-    --argjson t "$tty" '{job: $job, tool: $tool, repo: $repo, tty: ($t == 1)}' \
+  jq -n --arg job "$id" --arg tool "$tool" --arg repo "$repo" --arg profile "$trust_profile" --arg model "$model" \
+    --argjson t "$tty" '{job: $job, tool: $tool, repo: $repo, tty: ($t == 1), trust_profile: $profile, model: $model}' \
     >"$dir/job.json"
   if ! run_job "$id" 1 "$prompt"; then
     rm -f "$dir/runs/1/prompt"
@@ -1898,12 +1857,13 @@ cmd_start() {
 }
 
 cmd_fix() {
-  local tool repo branch sha raw_prompt prompt id dir cap running count=0 line tier reason
+  local tool profile repo branch sha raw_prompt prompt id dir cap running count=0 line tier reason
   [ $# -eq 5 ] || usage
   tool=$1 repo=$2 branch=$3 sha=$4 raw_prompt=$5
   [[ $tool != -* ]] || refuse "unknown tool"
   # shell is fix-only, so it stays out of valid_tool (the start and client list).
   [ "$tool" = shell ] || valid_tool "$tool" || refuse "unknown tool"
+  profile=$(tool_profile "$tool")
   valid_repo "$repo" || refuse "invalid owner/repo"
   valid_branch "$branch" || refuse "invalid branch"
   [[ $sha =~ ^[0-9a-f]{40}$ ]] || refuse "invalid expected sha"
@@ -1917,7 +1877,7 @@ cmd_fix() {
   reason=$(repo_scope_guard "$repo")
   [ -z "$reason" ] || refuse "$reason"
   # shell runs the workbook's deterministic command and needs no model credential.
-  [ "$tool" = shell ] || jq -e --arg t "$tool" '.[$t].batchCapable == true' \
+  [ "$tool" = shell ] || jq -e --arg t "$profile" '.[$t].batchCapable == true' \
     <<<"$AGENT_TASK_PROFILES" >/dev/null || refuse "$tool runs only as a terminal session"
   cap=${AGENT_FIX_MAX_CONCURRENT:-3}
   [[ $cap =~ ^[0-9]+$ ]] || refuse "invalid AGENT_FIX_MAX_CONCURRENT"
@@ -2037,7 +1997,7 @@ cmd_cancel() {
       ;;
   esac
   : >"$rdir/cancel"
-  # A fallback run may have been created meanwhile; mark it too.
+  # A continuation run may have been created meanwhile; mark the latest run too.
   if [ "$STATE_DIR/$id/runs/$(latest_run "$id")" != "$rdir" ]; then
     rdir="$STATE_DIR/$id/runs/$(latest_run "$id")"
     : >"$rdir/cancel"
@@ -2093,17 +2053,8 @@ cmd_refresh() {
         esac
       fi
       finalize "$id" "${rdir##*/}"
-      if [ "$(cat "$rdir/state" 2>/dev/null || true)" = retrying ]; then
-        settle_stale_retry "$id" "$rdir" || true
-      fi
       settled+=("$id")
     else
-      if [ "$(cat "$rdir/state" 2>/dev/null || true)" = retrying ]; then
-        if settle_stale_retry "$id" "$rdir"; then
-          settled+=("$id")
-        fi
-        continue
-      fi
       ended=$(cat "$rdir/ended" 2>/dev/null || echo "$now")
       if [ $((now - ended)) -ge "$keep" ]; then
         : >"$dir/end"

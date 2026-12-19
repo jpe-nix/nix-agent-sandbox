@@ -14,13 +14,6 @@
     "chatgpt.com" # Codex subscription auth backend
   ];
 
-  zai = [
-    "api.z.ai"
-    "cdn-zcode.z.ai"
-    "chat.z.ai"
-    "zcode.z.ai"
-  ];
-
   # OpenCode Go: sign-in and models for a terminal session.
   opencode = [
     "opencode.ai"

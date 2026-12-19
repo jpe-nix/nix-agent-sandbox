@@ -34,7 +34,6 @@
   gnugrep,
   jq,
   nix,
-  nodejs_24,
   openbao,
   opencode,
   qwenCode,
@@ -51,30 +50,6 @@ let
   # Keep the shared module beside both importing scripts in one store path.
   scripts = ../scripts;
 
-  zcodeWebSupervisor = writeShellApplication {
-    name = "zcode-web-supervisor";
-    runtimeInputs = [
-      nodejs_24
-      zcodeWeb
-    ];
-    text = ''
-      export ZCODE_WEB_CLIENT=${lib.escapeShellArg "${zcodeWeb}/share/zcode-web/client.mjs"}
-      exec node ${scripts}/zcode-web-supervisor.mjs
-    '';
-  };
-
-  zcodeWebTask = writeShellApplication {
-    name = "zcode-web-task";
-    runtimeInputs = [
-      nodejs_24
-      zcodeWeb
-    ];
-    text = ''
-      export ZCODE_WEB_CLIENT=${lib.escapeShellArg "${zcodeWeb}/share/zcode-web/client.mjs"}
-      exec node ${scripts}/zcode-web-task.mjs "$@"
-    '';
-  };
-
   zammadMcpWrapper = writeShellApplication {
     name = "sandbox-zammad-mcp";
     runtimeInputs = [
@@ -88,8 +63,6 @@ let
     claude-code
     codex
     zcodeWeb
-    zcodeWebSupervisor
-    zcodeWebTask
     vikunjaMcp
     zammadMcpWrapper
     opencode
@@ -152,12 +125,6 @@ let
     "etc/openbao-agent/write-public.hcl" =
       lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
         (builtins.readFile ../templates/bao-agent/write-public.hcl);
-    "etc/openbao-agent/read-zcode.hcl" =
-      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
-        (builtins.readFile ../templates/bao-agent/read-zcode.hcl);
-    "etc/openbao-agent/write-zcode.hcl" =
-      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
-        (builtins.readFile ../templates/bao-agent/write-zcode.hcl);
     "etc/openbao-agent/read-opencode.hcl" =
       lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
         (builtins.readFile ../templates/bao-agent/read-opencode.hcl);
@@ -170,10 +137,6 @@ let
     "etc/openbao-agent/write-qwen.hcl" =
       lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
         (builtins.readFile ../templates/bao-agent/write-qwen.hcl);
-    "etc/openbao-agent/templates/zai-key.ctmpl" =
-      builtins.readFile ../templates/bao-agent/zai-key.ctmpl;
-    "etc/openbao-agent/templates/zai-model.ctmpl" =
-      builtins.readFile ../templates/bao-agent/zai-model.ctmpl;
     "etc/openbao-agent/templates/router-key.ctmpl" =
       builtins.readFile ../templates/bao-agent/router-key.ctmpl;
     "etc/openbao-agent/templates/vikunja-token.ctmpl" =

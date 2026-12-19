@@ -18,7 +18,29 @@
 #                  (defaults to true when omitted).
 #   ttyLogin  in a terminal session (agent-dispatch --tty) the user signs in
 #             to the tool by hand, so neither router key nor env is delivered.
-{
+let
+  qwenCodeQwencloud = {
+    batchCapable = true;
+    env = [ ];
+    routerKeyField = "QWEN_CODE_ROUTER_KEY";
+    sandboxRouterKeyField = "sandbox_agent_router_llm_router_key";
+    trackerAccess = false;
+  };
+  opencodeQwencloud = {
+    batchCapable = true;
+    env = [ ];
+    routerKeyField = "OPENCODE_ROUTER_KEY";
+    sandboxRouterKeyField = "sandbox_agent_router_llm_router_key";
+    trackerAccess = false;
+  };
+  qwenCodeLocal = {
+    batchCapable = true;
+    env = [ ];
+    routerKeyField = "QWEN_CODE_LOCAL_ROUTER_KEY";
+    sandboxRouterKeyField = "sandbox_agent_local_router_llm_router_key";
+    trackerAccess = false;
+  };
+in {
   # Estate-context reads only. No secrets exported; model keys come from the
   # caller's environment exactly as before.
   readonly = {
@@ -34,10 +56,6 @@
   # agent-dispatch tools: each job uses the profile named after its tool.
   # The dispatcher resolves each named value from its configured store and
   # copies it into the container. Routed CLIs receive only their router URL/key.
-  zai = {
-    batchCapable = true;
-    env = [ "ZAI_SUBSCRIPTION_KEY" ];
-  };
   qwen = {
     batchCapable = true;
     env = [
@@ -46,15 +64,9 @@
       "AGENT_MODEL"
     ];
   };
-  # zcode and the OpenCode router tools (opencode, opencode-local,
-  # opencode-qwen) run under their own OpenBao roles, which cannot read
+  # The OpenCode router tools (opencode, opencode-local, opencode-qwencloud)
+  # run under their own OpenBao roles, which cannot read
   # tracker tokens, so none of these profiles grants tracker access.
-  zcode = {
-    batchCapable = true;
-    env = [ ];
-    trackerAccess = false;
-    ttyLogin = true;
-  };
   opencode = {
     batchCapable = true;
     env = [ ];
@@ -70,20 +82,8 @@
     sandboxRouterKeyField = "sandbox_agent_local_router_llm_router_key";
     trackerAccess = false;
   };
-  opencode-zai = {
-    batchCapable = true;
-    env = [
-      "ZAI_SUBSCRIPTION_KEY"
-      "ZAI_MODEL"
-    ];
-  };
-  opencode-qwen = {
-    batchCapable = true;
-    env = [ ];
-    routerKeyField = "OPENCODE_ROUTER_KEY";
-    sandboxRouterKeyField = "sandbox_agent_router_llm_router_key";
-    trackerAccess = false;
-  };
+  opencode-qwencloud = opencodeQwencloud;
+  opencode-qwen = opencodeQwencloud;
   # Claude Code headless against the router: the router picks the model per
   # request, and the entrypoint pins CLAUDE_ROUTER_MODEL (default medium) to
   # every model variable. Batch only, under the public role, so no tracker,
@@ -106,20 +106,9 @@
     env = [ "CURSOR_API_KEY" ];
     ttyLogin = true;
   };
-  # Qwen Code: batch only. The entrypoint runs it on the router's `medium`
-  # capability; the caller does not choose the model.
-  qwen-code = {
-    batchCapable = true;
-    env = [ ];
-    routerKeyField = "QWEN_CODE_ROUTER_KEY";
-    sandboxRouterKeyField = "sandbox_agent_router_llm_router_key";
-  };
-  zcode-web = {
-    batchCapable = true;
-    env = [
-      "ZAI_SUBSCRIPTION_KEY"
-      "ZAI_MODEL"
-      "AGENT_WEB_TOKEN"
-    ];
-  };
+  # Qwen Code: batch only. Qwen Cloud and trusted local routing are separate
+  # profiles because they use different OpenBao router-key leaves.
+  qwen-code-qwencloud = qwenCodeQwencloud;
+  qwen-code = qwenCodeQwencloud;
+  qwen-code-local = qwenCodeLocal;
 }

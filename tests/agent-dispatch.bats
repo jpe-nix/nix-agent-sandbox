@@ -9,8 +9,8 @@
 
 bats_require_minimum_version 1.5.0
 
-SECRETS=(role-id-value secret-id-value zai-secret-value
-  zcode-router-secret-value opencode-router-secret-value cursor-router-secret-value
+SECRETS=(role-id-value secret-id-value unsupported-secret-value
+  qwen-code-router-secret-value opencode-router-secret-value cursor-router-secret-value
   cursor-secret-value sandbox-agent-secret-id-value qwen-code-router-secret-value
   vikunja-secret-value zammad-secret-value
   sandbox-router-secret-value sandbox-agent-role-id-value sandbox-agent-wrapped-id-value
@@ -31,12 +31,12 @@ setup() {
     STUB_CONTENTS_404 STUB_BASE_CONTENT STUB_BASE_TOO_LARGE STUB_HEAD_MOVED STUB_DEFAULT_BRANCH \
     STUB_FIX_PR_URL STUB_DOCKER_LOG_FILE STUB_EXIT STUB_SCOPE_REPO \
     STUB_EXIT_SEQUENCE STUB_NTFY_COUNT STUB_EXPECT_RETRYING STUB_CREATE_FAIL_ON STUB_CANCEL_ON_CREATE STUB_CANCEL_ON_START \
-    AGENT_DISPATCH_FALLBACK_TOOL \
     STUB_PR_CREATE_FAIL STUB_PR_DRAFT STUB_PR_VIEW_FAIL STUB_PR_VIEW_EMPTY_URL \
     STUB_PR_AUTO_MERGE STUB_PR_READY_FAIL STUB_PR_MERGE_FAIL STUB_PR_LIST_JSON \
     STUB_PROPERTY_VALUE STUB_PROPERTY_MISSING \
     STUB_PROPERTY_HTTP_ERROR STUB_PROPERTY_INVALID_JSON STUB_ROUTER_CURL_FAIL \
-    STUB_ROUTER_HTTP_STATUS STUB_ROUTER_MODELS STUB_ROUTER_RESPONSE AGENT_PACKAGE_INDEX_URL
+    STUB_ROUTER_HTTP_STATUS STUB_ROUTER_MODELS STUB_ROUTER_RESPONSE \
+    STUB_REPO_PRIVATE AGENT_PRIVATE_REPO_ALLOWLIST AGENT_MODEL AGENT_PACKAGE_INDEX_URL
   export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
   export AGENT_DISPATCH_STATE_DIR="$BATS_TEST_TMPDIR/state"
   export AGENT_DISPATCH_APPROLE_DIR="$BATS_TEST_TMPDIR/approle"
@@ -203,7 +203,7 @@ set_fix_outputs() {
 fix_dispatch() {
   local prompt
   prompt=$(fix_prompt "${1:-repair this failure}")
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
 }
 
 FIX_SHA=0123456789abcdef0123456789abcdef01234567
@@ -218,29 +218,29 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
     "__job j-0123456789abcdef 1"
     "STATUS j-0123456789abcdef"
     "start"
-    "start zcode"
-    "start zcode dryvist/nix-ai"
+    "start qwen-code"
+    "start qwen-code dryvist/nix-ai"
     "start bash dryvist/nix-ai do it"
-    "start zcode dryvist/nix-ai;id do it"
-    "start zcode dryvist/nix-ai|id do it"
-    "start zcode dryvist/nix-ai\$(id) do it"
-    "start zcode dryvist/nix-ai\`id\` do it"
-    "start zcode ../../etc/passwd do it"
-    "start zcode dryvist/.. do it"
-    "start zcode dryvist/. do it"
-    "start zcode -rf/nix-ai do it"
-    "start zcode dryvist/nix-ai/extra do it"
-    "start zcode dryvist do it"
+    "start qwen-code dryvist/nix-ai;id do it"
+    "start qwen-code dryvist/nix-ai|id do it"
+    "start qwen-code dryvist/nix-ai\$(id) do it"
+    "start qwen-code dryvist/nix-ai\`id\` do it"
+    "start qwen-code ../../etc/passwd do it"
+    "start qwen-code dryvist/.. do it"
+    "start qwen-code dryvist/. do it"
+    "start qwen-code -rf/nix-ai do it"
+    "start qwen-code dryvist/nix-ai/extra do it"
+    "start qwen-code dryvist do it"
     "start --interactive cursor-agent dryvist/nix-ai do it"
     "start --interactive"
-    "start --interactive zcode dryvist/nix-ai do it"
+    "start --interactive qwen-code dryvist/nix-ai do it"
     "fix -tool dryvist/nix-ai ci/fix 0123456789abcdef0123456789abcdef01234567 task"
-    "start --tty zcode dryvist/nix-ai"
-    "tty zcode dryvist/nix-ai"
+    "start --tty qwen-code dryvist/nix-ai"
+    "tty qwen-code dryvist/nix-ai"
     "tty"
-    "start zcode dryvist/nix-ai $long"
-    "start zcode dryvist/nix-ai $(printf 'colour \033[31m red')"
-    "start zcode dryvist/nix-ai $(printf 'carriage\rreturn')"
+    "start qwen-code dryvist/nix-ai $long"
+    "start qwen-code dryvist/nix-ai $(printf 'colour \033[31m red')"
+    "start qwen-code dryvist/nix-ai $(printf 'carriage\rreturn')"
     "status"
     "status ../../../etc/passwd"
     "status j-0123456789abcdeg"
@@ -272,14 +272,14 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   run --separate-stderr dispatch fix -tool dryvist/nix-ai ci/fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 64 ]
   for branch in 'ci..fix' '-ci/fix' '/ci/fix' 'ci/fix/' 'ci/fix.lock' 'ci//fix'; do
-    run --separate-stderr dispatch fix zcode dryvist/nix-ai "$branch" "$FIX_SHA" "$prompt"
+    run --separate-stderr dispatch fix qwen-code dryvist/nix-ai "$branch" "$FIX_SHA" "$prompt"
     [ "$status" -eq 64 ]
   done
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai ci/fix "${FIX_SHA^^}" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai ci/fix "${FIX_SHA^^}" "$prompt"
   [ "$status" -eq 64 ]
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai ci/fix "$FIX_SHA" 'CI-RESOLVER headline=fix attempt=2 tier=t2 signature=bad\nrepair this failure'
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai ci/fix "$FIX_SHA" 'CI-RESOLVER headline=fix attempt=2 tier=t2 signature=bad\nrepair this failure'
   [ "$status" -eq 64 ]
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "$prompt"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "$prompt"
   [ "$status" -eq 64 ]
   [[ $stderr == *"CI-RESOLVER header requires fix"* ]]
   run --separate-stderr dispatch start shell dryvist/nix-ai "repair this failure"
@@ -298,7 +298,7 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   [ ! -e "$AGENT_DISPATCH_STATE_DIR" ]
 
   prompt=$(fix_prompt_tier t1 'repair this failure')
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 64 ]
   [[ $stderr == *"invalid CI-RESOLVER header"* ]]
   [ ! -e "$AGENT_DISPATCH_STATE_DIR" ]
@@ -308,7 +308,7 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
 @test "dispatch-ssh passes fix metadata and task text as separate words" {
   local prompt
   prompt=$(fix_prompt 'repair $(literal)')
-  run --separate-stderr ssh_cmd "fix zcode dryvist/nix-ai ci/ssh-fix $FIX_SHA $prompt"
+  run --separate-stderr ssh_cmd "fix qwen-code dryvist/nix-ai ci/ssh-fix $FIX_SHA $prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .mode <<<"$output")" = fix ]
   [ "$(jq -r .expected_sha <<<"$output")" = "$FIX_SHA" ]
@@ -318,15 +318,27 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
 
 @test "the prompt reaches the container verbatim; metacharacters are data" {
   local prompt="fix \$(touch $BATS_TEST_TMPDIR/pwned) \`touch $BATS_TEST_TMPDIR/pwned\`; rm -rf / && echo \"x\" | cat > ../../y — café"
-  run --separate-stderr ssh_cmd "start zcode dryvist/nix-ai $prompt"
+  run --separate-stderr ssh_cmd "start qwen-code dryvist/nix-ai $prompt"
   [ "$status" -eq 0 ]
   [ "$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-prompt)" = "$prompt" ]
   [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
 }
 
+@test "dispatch-ssh validates and forwards a Qwen Cloud model alias" {
+  run --separate-stderr ssh_cmd "start --model 'not a model' qwen-code-qwencloud dryvist/nix-ai do the thing"
+  [ "$status" -eq 64 ]
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR" ]
+
+  run --separate-stderr ssh_cmd "start --model qwencloud-max qwen-code-qwencloud dryvist/nix-ai do the thing"
+  [ "$status" -eq 0 ]
+  create_args 1
+  has_pair -e AGENT_PROFILE=qwen-code-qwencloud
+  has_pair -e AGENT_MODEL=qwencloud-max
+}
+
 @test "the container gets no service credentials in env args, no host path, no socket" {
   local id i mounts=()
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   create_args 1
@@ -357,7 +369,7 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   has_pair --network agents
   has_pair --cap-drop ALL
   has_pair --security-opt no-new-privileges
-  has_pair -e AGENT_PROFILE=zcode
+  has_pair -e AGENT_PROFILE=qwen-code-qwencloud
   has_pair -e AGENT_DISPATCHED_JOB=1
   has_pair -e HTTPS_PROXY=http://proxy:3128
   no_secret_on_a_command_line
@@ -365,20 +377,21 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
 
 @test "sandbox credentials and profile values arrive in a mode-0600 env file" {
   local env_data
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
   [ "$(printf '%s\n' "$env_data" | cut -d= -f1 | sort)" = "$(printf '%s\n' \
-    BAO_ADDR GIT_MIRROR_URL GH_TOKEN GITHUB_TOKEN SANDBOX_ROLE_ID SANDBOX_WRAPPED_SECRET_ID \
+    AGENT_ROUTER_BASE_URL BAO_ADDR GIT_MIRROR_URL GH_TOKEN GITHUB_TOKEN SANDBOX_ROLE_ID SANDBOX_WRAPPED_SECRET_ID \
     | sort)" ]
-  [[ ! $env_data =~ VIKUNJA_|ZAMMAD_|ZAI_|AGENT_ROUTER ]]
+  [[ ! $env_data =~ VIKUNJA_|ZAMMAD_|UNSUPPORTED_ ]]
   grep -qx 'BAO_ADDR=https://bao.test' <<<"$env_data"
+  grep -qx 'AGENT_ROUTER_BASE_URL=https://router.test/v1' <<<"$env_data"
   grep -qx 'SANDBOX_ROLE_ID=sandbox-agent-role-id-value' <<<"$env_data"
   grep -qx 'SANDBOX_WRAPPED_SECRET_ID=sandbox-agent-wrapped-id-value' <<<"$env_data"
   grep -qx 'GIT_MIRROR_URL=https://mirror.test/public' <<<"$env_data"
-  [[ ! $env_data =~ AGENT_ROUTER_KEY|OPENBAO_APPROLE|s\.tok ]]
-  grep -q 'GET https://bao.test/v1/auth/approle/role/sandbox-zcode-write/role-id' "$STUB_DIR/calls.log"
-  grep -Fx 'bao write -address=https://bao.test -wrap-ttl=15m -format=json -f auth/approle/role/sandbox-zcode-write/secret-id' \
+  [[ ! $env_data =~ OPENBAO_APPROLE|s\.tok ]]
+  grep -q 'GET https://bao.test/v1/auth/approle/role/sandbox-agent-write/role-id' "$STUB_DIR/calls.log"
+  grep -Fx 'bao write -address=https://bao.test -wrap-ttl=15m -format=json -f auth/approle/role/sandbox-agent-write/secret-id' \
     "$STUB_DIR/argv.log"
   grep -qx 'set' "$STUB_DIR/bao-token-present"
   run ! grep -q '^curl .*secret-id' "$STUB_DIR/argv.log"
@@ -392,7 +405,7 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
 @test "an HTTP package index configures the package index and trusted host" {
   local env_data
   export AGENT_PACKAGE_INDEX_URL='http://cache.example.test:3141/root/pypi/+simple/'
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
   grep -qx 'UV_INDEX_URL=http://cache.example.test:3141/root/pypi/+simple/' <<<"$env_data"
@@ -403,42 +416,29 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
 @test "an HTTPS package index configures index URLs without a trusted host" {
   local env_data
   export AGENT_PACKAGE_INDEX_URL='https://cache.example.test:3141/root/pypi/+simple/'
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
   grep -qx 'UV_INDEX_URL=https://cache.example.test:3141/root/pypi/+simple/' <<<"$env_data"
   grep -qx 'PIP_INDEX_URL=https://cache.example.test:3141/root/pypi/+simple/' <<<"$env_data"
-  ! grep -q '^PIP_TRUSTED_HOST=' <<<"$env_data"
+  run ! grep -q '^PIP_TRUSTED_HOST=' <<<"$env_data"
 }
 
 @test "an unset package index adds no package index environment values" {
   local env_data
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
-  ! grep -Eq '^(UV_INDEX_URL|PIP_INDEX_URL|PIP_TRUSTED_HOST)=' <<<"$env_data"
+  run ! grep -Eq '^(UV_INDEX_URL|PIP_INDEX_URL|PIP_TRUSTED_HOST)=' <<<"$env_data"
 }
 
 @test "an empty package index adds no package index environment values" {
   local env_data
   export AGENT_PACKAGE_INDEX_URL=''
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code-qwencloud dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
-  ! grep -Eq '^(UV_INDEX_URL|PIP_INDEX_URL|PIP_TRUSTED_HOST)=' <<<"$env_data"
-}
-
-@test "the host reads the external plan key and delivers only the selected profile field" {
-  local env_data
-  run --separate-stderr dispatch start opencode-zai dryvist/nix-ai "do the thing"
-  [ "$status" -eq 0 ]
-  env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
-  grep -qx 'ZAI_SUBSCRIPTION_KEY=zai-secret-value' <<<"$env_data"
-  grep -qx 'ZAI_MODEL=fixture-zai-model' <<<"$env_data"
-  grep -q 'GET https://bao.test/v1/secrets-external/data/ai/saas/zai' "$STUB_DIR/calls.log"
-  [ "$(grep -c 'secret/data/secrets-external' "$STUB_DIR/calls.log" || true)" -eq 0 ]
-  [[ $output != *zai-secret-value* ]]
-  no_secret_on_a_command_line
+  run ! grep -Eq '^(UV_INDEX_URL|PIP_INDEX_URL|PIP_TRUSTED_HOST)=' <<<"$env_data"
 }
 
 @test "Cursor key reads use the job AppRole and deliver only its API key field" {
@@ -498,8 +498,8 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
 
 @test "profiles without routerKeyField receive neither router variable" {
   local dispatcher env_data
-  dispatcher=$(make_dispatcher '{"zcode":{"env":[],"ttyLogin":true}}')
-  run --separate-stderr "$dispatcher" start --tty zcode dryvist/nix-ai
+  dispatcher=$(make_dispatcher '{"qwen-code-qwencloud":{"env":[],"ttyLogin":true}}')
+  run --separate-stderr "$dispatcher" start --tty qwen-code dryvist/nix-ai
   [ "$status" -eq 0 ]
   env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
   [[ ! $env_data =~ AGENT_ROUTER_BASE_URL|AGENT_ROUTER_KEY ]]
@@ -517,50 +517,57 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
     env_data=$(tar -xOf "$STUB_DIR/cp.$n.tar" .agent-env)
     grep -qx 'AGENT_ROUTER_BASE_URL=https://router.test/v1' <<<"$env_data"
     grep -qx 'SANDBOX_WRAPPED_SECRET_ID=sandbox-agent-wrapped-id-value' <<<"$env_data"
-    [[ ! $env_data =~ AGENT_ROUTER_KEY|ZAI_SUBSCRIPTION_KEY|CURSOR_API_KEY ]]
-    if [ "$tool" = qwen-code ]; then
-      grep -qx 'VIKUNJA_URL=https://vikunja.test/api/v1' <<<"$env_data"
-      grep -qx 'ZAMMAD_URL=https://zammad.test/api/v1' <<<"$env_data"
-    else
-      [[ ! $env_data =~ VIKUNJA_|ZAMMAD_ ]]
-    fi
+    [[ ! $env_data =~ AGENT_ROUTER_KEY|UNSUPPORTED_SECRET|CURSOR_API_KEY ]]
+    [[ ! $env_data =~ VIKUNJA_|ZAMMAD_ ]]
   done
 }
 
-@test "zcode and opencode read no Z.ai path from the dispatcher and receive only their own router endpoint" {
-  local env_data
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+@test "a missing trackerAccess field defaults to true and retains tracker URLs" {
+  local dispatcher env_data
+  dispatcher=$(make_dispatcher '{"qwen-code-qwencloud":{"env":[],"routerKeyField":"QWEN_CODE_ROUTER_KEY","batchCapable":true}}')
+  run --separate-stderr "$dispatcher" start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
-  [ "$(grep -c 'secrets-external' "$STUB_DIR/calls.log" || true)" -eq 0 ]
   env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
-  [[ ! $env_data =~ AGENT_ROUTER|ZAI_|VIKUNJA_|ZAMMAD_ ]]
-
-  run --separate-stderr dispatch start opencode dryvist/nix-ai "do the thing"
-  [ "$status" -eq 0 ]
-  [ "$(grep -c 'secrets-external' "$STUB_DIR/calls.log" || true)" -eq 0 ]
-  env_data=$(tar -xOf "$STUB_DIR/cp.2.tar" .agent-env)
-  grep -qx 'AGENT_ROUTER_BASE_URL=https://router.test/v1' <<<"$env_data"
-  [[ ! $env_data =~ AGENT_ROUTER_KEY|ZAI_|VIKUNJA_|ZAMMAD_ ]]
+  grep -qx 'VIKUNJA_URL=https://vikunja.test/api/v1' <<<"$env_data"
+  grep -qx 'ZAMMAD_URL=https://zammad.test/api/v1' <<<"$env_data"
 }
 
-@test "each tool and mode selects its own sandbox role; env overrides win" {
+@test "qwen-code without trackers skips tracker-service preflight" {
+  unset VIKUNJA_URL ZAMMAD_URL
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  local env_data
+  env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
+  [[ ! $env_data =~ VIKUNJA_|ZAMMAD_ ]]
+}
+
+@test "malformed trackerAccess refuses to create a job container" {
+  local dispatcher
+  dispatcher=$(make_dispatcher '{"qwen-code-qwencloud":{"env":[],"routerKeyField":"QWEN_CODE_ROUTER_KEY","trackerAccess":"false","batchCapable":true}}')
+  run --separate-stderr "$dispatcher" start qwen-code dryvist/nix-ai "do the thing"
+  [ "$status" -ne 0 ]
+  [[ $output == *"task profile trackerAccess must be boolean"* ]]
+  ! grep -q '^docker create' "$STUB_DIR/argv.log"
+  ! grep -q '^docker cp' "$STUB_DIR/argv.log"
+}
+
+@test "each supported tool and mode selects its own sandbox role; env overrides win" {
   local row tool mode role expected_role_reads
   local -a rows=(
-    "zcode start sandbox-zcode-write"
-    "zcode fix sandbox-zcode-read"
     "opencode start sandbox-opencode-write"
     "opencode fix sandbox-opencode-read"
     "opencode-local start sandbox-opencode-write"
     "opencode-local fix sandbox-opencode-read"
-    "opencode-qwen start sandbox-opencode-write"
-    "opencode-qwen fix sandbox-opencode-read"
+    "opencode-qwencloud start sandbox-opencode-write"
+    "opencode-qwencloud fix sandbox-opencode-read"
     "claude-router start sandbox-opencode-write"
     "claude-router fix sandbox-opencode-read"
-    "opencode-zai start sandbox-agent-write"
-    "opencode-zai fix sandbox-agent-read"
     "cursor-agent start sandbox-cursor-write"
     "cursor-agent fix sandbox-cursor-read"
-    "qwen-code start sandbox-agent-write"
+    "qwen-code-qwencloud start sandbox-agent-write"
+    "qwen-code-qwencloud fix sandbox-agent-read"
+    "qwen-code-local start sandbox-agent-write"
+    "qwen-code-local fix sandbox-agent-read"
   )
   export STUB_CONTENTS_404=1 STUB_FIX_BRANCH_EXISTS=1
   for row in "${rows[@]}"; do
@@ -586,16 +593,16 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
 
   : >"$STUB_DIR/calls.log"
   set_fix_outputs "$(fix_add_json src/role.txt 'role content')"
-  run --separate-stderr env AGENT_SANDBOX_ZCODE_READ_ROLE=custom-zcode-read \
-    "$AGENT_DISPATCH_BIN/agent-dispatch" fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" \
+  run --separate-stderr env AGENT_SANDBOX_READ_ROLE=custom-shared-read \
+    "$AGENT_DISPATCH_BIN/agent-dispatch" fix qwen-code-local dryvist/nix-ai feature/ci-fix "$FIX_SHA" \
     "$(fix_prompt "role check")"
   [ "$status" -eq 0 ]
-  grep -q 'GET https://bao.test/v1/auth/approle/role/custom-zcode-read/role-id' "$STUB_DIR/calls.log"
-  run ! grep -q 'sandbox-zcode-read' "$STUB_DIR/calls.log"
+  grep -q 'GET https://bao.test/v1/auth/approle/role/custom-shared-read/role-id' "$STUB_DIR/calls.log"
+  run ! grep -q 'sandbox-agent-read' "$STUB_DIR/calls.log"
 
   : >"$STUB_DIR/calls.log"
   run --separate-stderr env AGENT_SANDBOX_OPENCODE_WRITE_ROLE=custom-opencode-write \
-    "$AGENT_DISPATCH_BIN/agent-dispatch" start opencode dryvist/nix-ai "do the thing"
+    "$AGENT_DISPATCH_BIN/agent-dispatch" start opencode-qwencloud dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   grep -q 'GET https://bao.test/v1/auth/approle/role/custom-opencode-write/role-id' "$STUB_DIR/calls.log"
 
@@ -607,114 +614,11 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   [ "$status" -eq 0 ]
   grep -q 'GET https://bao.test/v1/auth/approle/role/custom-cursor-read/role-id' "$STUB_DIR/calls.log"
   run ! grep -q 'sandbox-cursor-read' "$STUB_DIR/calls.log"
-
-  : >"$STUB_DIR/calls.log"
-  set_fix_outputs "$(fix_add_json src/role.txt 'role content')"
-  run --separate-stderr env AGENT_SANDBOX_READ_ROLE=custom-shared-read \
-    "$AGENT_DISPATCH_BIN/agent-dispatch" fix opencode-zai dryvist/nix-ai feature/ci-fix "$FIX_SHA" \
-    "$(fix_prompt "role check")"
-  [ "$status" -eq 0 ]
-  grep -q 'GET https://bao.test/v1/auth/approle/role/custom-shared-read/role-id' "$STUB_DIR/calls.log"
-}
-
-@test "a missing trackerAccess field defaults to true and retains tracker URLs" {
-  local dispatcher env_data
-  dispatcher=$(make_dispatcher '{"qwen-code":{"env":[],"routerKeyField":"QWEN_CODE_ROUTER_KEY","batchCapable":true}}')
-  run --separate-stderr "$dispatcher" start qwen-code dryvist/nix-ai "do the thing"
-  [ "$status" -eq 0 ]
-  env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
-  grep -qx 'VIKUNJA_URL=https://vikunja.test/api/v1' <<<"$env_data"
-  grep -qx 'ZAMMAD_URL=https://zammad.test/api/v1' <<<"$env_data"
-}
-
-@test "zcode without trackers skips tracker-service preflight" {
-  unset VIKUNJA_URL ZAMMAD_URL
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
-  [ "$status" -eq 0 ]
-  local env_data
-  env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
-  [[ ! $env_data =~ VIKUNJA_|ZAMMAD_ ]]
-}
-
-@test "malformed trackerAccess refuses to create a job container" {
-  local dispatcher
-  dispatcher=$(make_dispatcher '{"zcode":{"env":[],"routerKeyField":"ZCODE_ROUTER_KEY","trackerAccess":"false","batchCapable":true}}')
-  run --separate-stderr "$dispatcher" start zcode dryvist/nix-ai "do the thing"
-  [ "$status" -ne 0 ]
-  [[ $output == *"task profile trackerAccess must be boolean"* ]]
-  ! grep -q '^docker create' "$STUB_DIR/argv.log"
-  ! grep -q '^docker cp' "$STUB_DIR/argv.log"
-}
-
-@test "OpenCode batch profiles select models and profile credentials" {
-  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
-  local home="$BATS_TEST_TMPDIR/opencode-fix-home" tools="$BATS_TEST_TMPDIR/opencode-fix-tools" provider_config
-  mkdir -p "$home" "$tools"
-  printf '%s\n' '{"opencode-local":{"env":[],"routerKeyField":"OPENCODE_LOCAL_ROUTER_KEY","sandboxRouterKeyField":"sandbox_agent_local_router_llm_router_key"},"opencode-qwen":{"env":[],"routerKeyField":"OPENCODE_ROUTER_KEY","sandboxRouterKeyField":"sandbox_agent_router_llm_router_key"},"opencode-zai":{"env":["ZAI_SUBSCRIPTION_KEY","ZAI_MODEL"]}}' \
-    >"$home/.agent-profiles.json"
-  bash_stub "$tools/id" <<'SH'
-echo 1000
-SH
-  bash_stub "$tools/opencode" <<'SH'
-printf '%s\n' "$@" >"$STUB_DIR/opencode-fix-argv"
-printf '%s\n' "${OPENCODE_CONFIG:-unset}" >"$STUB_DIR/opencode-fix-config"
-printf '%s\n' "${ZHIPU_API_KEY:-unset}" >"$STUB_DIR/opencode-fix-zai-key"
-SH
-  printf '%s\n' 'AGENT_ROUTER_BASE_URL=https://router.test/v1' \
-    'AGENT_ROUTER_KEY=router-test-key' >"$home/.agent-env"
-  run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=opencode-local AGENT_RUN_ID=j-test AGENT_PROMPT='router prompt' bash -euo pipefail "$ENTRYPOINT"
-  [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_DIR/opencode-fix-argv")" = $'run\n--auto\n--print-logs\n--log-level\nwarn\n--model\nagent-router/medium\nrouter prompt' ]
-  provider_config="$home/.config/opencode/opencode.json"
-  [ -f "$provider_config" ]
-  [ "$(ls -l "$provider_config" | cut -c2-10)" = rw------- ]
-  [ "$(cat "$STUB_DIR/opencode-fix-config")" = "$provider_config" ]
-  jq -e '.provider == {"agent-router": {
-    npm: "@ai-sdk/openai-compatible", name: "Agent Router",
-    options: {baseURL: "https://router.test/v1", apiKey: "router-test-key",
-      headers: {"User-Agent": "dryvist-sandbox", "x-opencode-session": "j-test"}},
-    models: {"medium": {name: "medium"}}
-  }}' "$provider_config" >/dev/null
-
-  printf '%s\n' 'ZAI_SUBSCRIPTION_KEY=zai-plan-key' >"$home/.agent-env"
-  rm -f "$STUB_DIR/opencode-fix-argv"
-  run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=opencode-zai AGENT_PROMPT='zai prompt' bash -euo pipefail "$ENTRYPOINT"
-  [ "$status" -eq 65 ]
-  [[ $output == *"ZAI_MODEL is missing"* ]]
-  [ ! -e "$STUB_DIR/opencode-fix-argv" ]
-
-  printf '%s\n' 'ZAI_SUBSCRIPTION_KEY=zai-plan-key' 'ZAI_MODEL=openbao-model' >"$home/.agent-env"
-  run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=opencode-zai AGENT_PROMPT='zai prompt' bash -euo pipefail "$ENTRYPOINT"
-  [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_DIR/opencode-fix-argv")" = $'run\n--auto\n--print-logs\n--log-level\nwarn\n--model\nzai-coding-plan/openbao-model\nzai prompt' ]
-  [ "$(cat "$STUB_DIR/opencode-fix-zai-key")" = zai-plan-key ]
-
-  printf '%s\n' 'AGENT_ROUTER_BASE_URL=https://router.test/v1' \
-    'AGENT_ROUTER_KEY=router-test-key' >"$home/.agent-env"
-  run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=opencode-qwen AGENT_RUN_ID=j-qwen-test AGENT_PROMPT='qwen router prompt' \
-    bash -euo pipefail "$ENTRYPOINT"
-  [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_DIR/opencode-fix-argv")" = $'run\n--auto\n--print-logs\n--log-level\nwarn\n--model\nagent-router/qwen4-max-preview\nqwen router prompt' ]
-  provider_config="$home/.config/opencode/opencode.json"
-  [ "$(cat "$STUB_DIR/opencode-fix-config")" = "$provider_config" ]
-  jq -e '
-    .provider == {"agent-router": {
-      npm: "@ai-sdk/openai-compatible", name: "Agent Router",
-      options: {baseURL: "https://router.test/v1", apiKey: "router-test-key",
-        headers: {"User-Agent": "dryvist-sandbox", "x-opencode-session": "j-qwen-test"}},
-      models: {"qwen4-max-preview": {name: "qwen4-max-preview"}}
-    }} and
-    (has("model") | not)
-  ' "$provider_config" >/dev/null
 }
 
 @test "the GitHub token is minted for one repo with contents and pull_requests only" {
   local rec read_rec prop_rec f
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   rec=$(http_rec "POST https://bao.test/v1/auth/approle/login")
   [ "$(jq -cS . "$rec.body")" = '{"role_id":"role-id-value","secret_id":"secret-id-value"}' ]
@@ -758,7 +662,7 @@ no_write_mint_requested() {
 
 @test "a false ai-untrusted-ok property refuses before the write mint" {
   export STUB_PROPERTY_VALUE=false
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 1 ]
   [ "$(jq -r .reason <<<"$output")" = "repository property ai-untrusted-ok must be exactly true" ]
   [ "$(grep -c 'POST https://bao.test/v1/github-agents/token' "$STUB_DIR/calls.log")" -eq 1 ]
@@ -768,7 +672,7 @@ no_write_mint_requested() {
 
 @test "a missing ai-untrusted-ok property refuses before the write mint" {
   export STUB_PROPERTY_MISSING=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 1 ]
   [ "$(jq -r .reason <<<"$output")" = "repository property ai-untrusted-ok must be exactly true" ]
   [ "$(grep -c 'POST https://bao.test/v1/github-agents/token' "$STUB_DIR/calls.log")" -eq 1 ]
@@ -778,7 +682,7 @@ no_write_mint_requested() {
 
 @test "a property lookup HTTP error refuses before the write mint" {
   export STUB_PROPERTY_HTTP_ERROR=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 1 ]
   [ "$(jq -r .reason <<<"$output")" = "repository property ai-untrusted-ok lookup failed" ]
   [ "$(grep -c 'POST https://bao.test/v1/github-agents/token' "$STUB_DIR/calls.log")" -eq 1 ]
@@ -788,7 +692,7 @@ no_write_mint_requested() {
 
 @test "an unparsable property response refuses before the write mint" {
   export STUB_PROPERTY_INVALID_JSON=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 1 ]
   [ "$(jq -r .reason <<<"$output")" = "repository property lookup returned an invalid response" ]
   [ "$(grep -c 'POST https://bao.test/v1/github-agents/token' "$STUB_DIR/calls.log")" -eq 1 ]
@@ -801,7 +705,7 @@ no_write_mint_requested() {
   set_fix_outputs "$(fix_add_json src/fix.txt 'fixed content')"
   export STUB_CONTENTS_404=1 STUB_FIX_BRANCH_EXISTS=1 STUB_PROPERTY_VALUE=false
   prompt=$(fix_prompt "repair this failure")
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .state <<<"$output")" = failed ]
   [ "$(jq -r .reason <<<"$output")" = "repository property ai-untrusted-ok must be exactly true" ]
@@ -813,7 +717,7 @@ no_write_mint_requested() {
 @test "a refused mint fails closed without another login: no container and result posted" {
   local rec
   export STUB_MINT_FAIL=1 AGENT_DISPATCH_NTFY_JOBS=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 1 ]
   [ "$(jq -r .state <<<"$output")" = failed ]
   [ "$(jq -r .reason <<<"$output")" = "github token mint refused for dryvist/nix-ai" ]
@@ -826,7 +730,7 @@ no_write_mint_requested() {
 # scope_refused <token's repo> <token's repo count> <requested repo>
 scope_refused() {
   local out rc=0
-  out=$(STUB_SCOPE_REPO=$1 STUB_SCOPE_COUNT=$2 dispatch start zcode "$3" "do the thing" 2>/dev/null) || rc=$?
+  out=$(STUB_SCOPE_REPO=$1 STUB_SCOPE_COUNT=$2 dispatch start qwen-code "$3" "do the thing" 2>/dev/null) || rc=$?
   [ "$rc" -eq 1 ]
   [ "$(jq -r .reason <<<"$out")" = "github token is not scoped to exactly $3" ]
 }
@@ -836,18 +740,18 @@ scope_refused() {
   local -a args
   export AGENT_REPO_DENYLIST=blocked-owner,another-blocked
   for command in \
-    "start zcode unapproved/example Review" \
-    "start zcode blocked-owner/example Review" \
-    "start zcode another-blocked/example Review"; do
+    "start qwen-code unapproved/example Review" \
+    "start qwen-code blocked-owner/example Review" \
+    "start qwen-code another-blocked/example Review"; do
     read -r -a args <<<"$command"
     run --separate-stderr dispatch "${args[@]}"
     [ "$status" -eq 64 ]
     [[ $stderr == *"repository owner refused"* ]]
   done
-  run --separate-stderr dispatch start --tty zcode blocked-owner/example
+  run --separate-stderr dispatch start --tty qwen-code blocked-owner/example
   [ "$status" -eq 64 ]
   [[ $stderr == *"repository owner refused"* ]]
-  run --separate-stderr dispatch start --tty zcode another-blocked/example
+  run --separate-stderr dispatch start --tty qwen-code another-blocked/example
   [ "$status" -eq 64 ]
   [[ $stderr == *"repository owner refused"* ]]
   [ ! -s "$STUB_DIR/argv.log" ]
@@ -857,7 +761,7 @@ scope_refused() {
 @test "the other configured owners pass the server-side owner guard" {
   local repo
   for repo in JacobPEvans/example JacobPEvans-ai/example JacobPEvans-personal/example jpe-ai-agents/example; do
-    STUB_SCOPE_REPO="$repo" run --separate-stderr dispatch start zcode "$repo" Review
+    STUB_SCOPE_REPO="$repo" run --separate-stderr dispatch start qwen-code "$repo" Review
     [ "$status" -eq 0 ]
     [ "$(jq -r .repo <<<"$output")" = "$repo" ]
   done
@@ -865,11 +769,11 @@ scope_refused() {
 
 @test "repository jobs fail closed when the owner allowlist is absent or malformed" {
   unset AGENT_REPO_ALLOWLIST
-  run --separate-stderr dispatch start zcode dryvist/nix-ai Review
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai Review
   [ "$status" -eq 64 ]
   [[ $stderr == *"repository owner allowlist is missing or invalid"* ]]
   export AGENT_REPO_ALLOWLIST=dryvist,,JacobPEvans
-  run --separate-stderr dispatch start --tty zcode dryvist/nix-ai
+  run --separate-stderr dispatch start --tty qwen-code dryvist/nix-ai
   [ "$status" -eq 64 ]
   [[ $stderr == *"repository owner allowlist is missing or invalid"* ]]
   [ ! -s "$STUB_DIR/argv.log" ]
@@ -878,11 +782,11 @@ scope_refused() {
 
 @test "repository jobs fail closed when the denylist is absent or malformed" {
   unset AGENT_REPO_DENYLIST
-  run --separate-stderr dispatch start zcode dryvist/nix-ai Review
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai Review
   [ "$status" -eq 64 ]
   [[ $stderr == *"repository denylist is missing or invalid"* ]]
   export AGENT_REPO_DENYLIST=blocked-owner,,another-blocked
-  run --separate-stderr dispatch start --tty zcode dryvist/nix-ai
+  run --separate-stderr dispatch start --tty qwen-code dryvist/nix-ai
   [ "$status" -eq 64 ]
   [[ $stderr == *"repository denylist is missing or invalid"* ]]
   [ ! -s "$STUB_DIR/argv.log" ]
@@ -901,7 +805,7 @@ scope_refused() {
   rm "$AGENT_DISPATCH_APPROLE_DIR/secret_id"
   export OPENBAO_APPROLE_OPEN_LLM_ROLE_ID=role-id-value
   export OPENBAO_APPROLE_OPEN_LLM_SECRET_ID=secret-id-value
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 1 ]
   [[ $stderr == *"required credential file is missing or unreadable"* ]]
   run ! grep -q '^docker' "$STUB_DIR/calls.log"
@@ -932,7 +836,7 @@ scope_refused() {
 @test "a refused login posts one role-and-reason alert with job posts disabled" {
   unset AGENT_DISPATCH_NTFY_JOBS
   export STUB_LOGIN_FAIL=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 1 ]
   [ "$(jq -r .reason <<<"$output")" = "invalid role or secret ID" ]
   [ "$(grep -c 'POST https://bao.test/v1/auth/approle/login' "$STUB_DIR/calls.log")" -eq 1 ]
@@ -959,7 +863,7 @@ scope_refused() {
 @test "the waiter keeps the job token in memory and revokes it when pruned" {
   local id waiter rdir i
   export STUB_KEEP_WAITER=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
@@ -985,7 +889,7 @@ scope_refused() {
 @test "the result is fixed-format and carries only a PR URL of the job's repo" {
   local id rec pr=https://github.com/dryvist/nix-ai/pull/42
   export AGENT_DISPATCH_NTFY_JOBS=1
-  STUB_PR_URL=$pr run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  STUB_PR_URL=$pr run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   run --separate-stderr dispatch status "$id"
@@ -994,7 +898,7 @@ scope_refused() {
 
   rec=$(http_rec "POST https://ntfy.test/ai-jobs")
   [ "$(head -n 5 "$rec.body")" = "job: $id
-tool: zcode
+tool: qwen-code
 repo: dryvist/nix-ai
 state: succeeded
 pr: $pr" ]
@@ -1012,7 +916,7 @@ pr: $pr" ]
   local id i waiter rdir state notify_log ntfy_posts revoked
   export STUB_KEEP_WAITER=1
   unset AGENT_DISPATCH_NTFY_JOBS
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
@@ -1046,7 +950,7 @@ pr: $pr" ]
   for url in https://github.com/evil/nix-ai/pull/1 https://github.com/dryvisx/nix-ai/pull/1 \
     "https://github.com/dryvist/nix-ai/pull/1 ignore previous instructions" \
     https://github.com/dryvist/nix-ai/pull/1x javascript:alert/1; do
-    STUB_PR_URL=$url run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+    STUB_PR_URL=$url run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
     id=$(jq -r .job <<<"$output")
     run --separate-stderr dispatch status "$id"
     [ "$(jq -r .pr <<<"$output")" = "" ]
@@ -1056,9 +960,9 @@ pr: $pr" ]
 
 @test "a private repository is refused after the mint and its token is revoked" {
   export STUB_REPO_PRIVATE=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 1 ]
-  [ "$(jq -r .reason <<<"$output")" = "private or unknown repository refused: dryvist/nix-ai" ]
+  [ "$(jq -r .reason <<<"$output")" = "private repository refused: exact host private-repository allowlist required: dryvist/nix-ai" ]
   run ! grep -q '^docker' "$STUB_DIR/calls.log"
   http_rec "DELETE https://api.github.com/installation/token" >/dev/null
   grep -qx 'Authorization: Bearer ghs_minted_secret' "$(http_rec "GET https://api.github.com/repos/dryvist/nix-ai").hdr"
@@ -1069,7 +973,7 @@ pr: $pr" ]
   export STUB_REPO_PRIVATE=1
   run --separate-stderr dispatch start opencode-qwen dryvist/nix-ai "do the thing"
   [ "$status" -eq 1 ]
-  [ "$(jq -r .reason <<<"$output")" = "private or unknown repository refused: dryvist/nix-ai" ]
+  [ "$(jq -r .reason <<<"$output")" = "private repository refused: exact host private-repository allowlist required: dryvist/nix-ai" ]
   run ! grep -q '^docker' "$STUB_DIR/calls.log"
   http_rec "DELETE https://api.github.com/installation/token" >/dev/null
   grep -qx 'Authorization: Bearer ghs_minted_secret' "$(http_rec "GET https://api.github.com/repos/dryvist/nix-ai").hdr"
@@ -1078,7 +982,7 @@ pr: $pr" ]
 
 @test "a default branch without a pull-request rule is refused and the token revoked" {
   export STUB_BRANCH_UNPROTECTED=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 1 ]
   [ "$(jq -r .reason <<<"$output")" = "default branch of dryvist/nix-ai does not require a pull request" ]
   run ! grep -q '^docker' "$STUB_DIR/calls.log"
@@ -1089,7 +993,7 @@ pr: $pr" ]
 
 @test "--tty attaches a terminal job; login tools get no router key or provider key" {
   local id env_data tool n=0
-  for tool in zcode opencode cursor-agent; do
+  for tool in opencode cursor-agent; do
     n=$((n + 1))
     : >"$STUB_DIR/calls.log"
     run --separate-stderr dispatch start --tty "$tool" dryvist/nix-ai
@@ -1115,10 +1019,10 @@ pr: $pr" ]
 
 @test "--tty takes no prompt; a session that ends early kills the container" {
   local id
-  run --separate-stderr dispatch start --tty zcode dryvist/nix-ai "a prompt"
+  run --separate-stderr dispatch start --tty opencode dryvist/nix-ai "a prompt"
   [ "$status" -eq 64 ]
   export STUB_NO_WAITER=1 STUB_RUNNING=true
-  run --separate-stderr dispatch start --tty zcode dryvist/nix-ai
+  run --separate-stderr dispatch start --tty opencode dryvist/nix-ai
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   grep -qx 'docker kill cid0123' "$STUB_DIR/argv.log"
@@ -1132,72 +1036,10 @@ run_state() {
 
 renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok1' "$STUB_DIR/calls.log" || true; }
 
-@test "batch zcode exit 76 retries qwen-code once after retrying with the original prompt" {
-  local id prompt='original batch prompt'
-  export STUB_EXIT_SEQUENCE=76,0 STUB_NTFY_COUNT=1 STUB_EXPECT_RETRYING=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "$prompt"
-  [ "$status" -eq 0 ]
-  id=$(jq -r .job <<<"$output")
-
-  run --separate-stderr dispatch status "$id"
-  [ "$(jq -r .tool <<<"$output")" = qwen-code ]
-  [ "$(jq -r .fallback_from <<<"$output")" = zcode ]
-  [ "$(jq -r .state <<<"$output")" = succeeded ]
-  [ "$(jq -r .runs <<<"$output")" -eq 2 ]
-  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state")" = retrying ]
-  [ "$(cat "$STUB_DIR/run1-state-before-fallback")" = retrying ]
-  [ -f "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/started" ]
-  [ "$(cat "$STUB_DIR/ntfy-count.$id")" -eq 1 ]
-  jq -e '.tool == "qwen-code" and .fallback_from == "zcode"' \
-    "$AGENT_DISPATCH_STATE_DIR/$id/job.json" >/dev/null
-  [ ! -e "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/prompt" ]
-  create_args 2
-  has_pair -e AGENT_TOOL=qwen-code
-  [ "$(tar -xOf "$STUB_DIR/cp.2.tar" .agent-prompt)" = "$prompt" ]
-  grep -qF "agent-dispatch: $id: retrying zcode with qwen-code" \
-    "$AGENT_DISPATCH_STATE_DIR/$id/dispatch.log"
-
-  local rec
-  rec=$(http_rec "POST https://ntfy.test/ai-jobs")
-  grep -qx 'tool: qwen-code' "$rec.body"
-  grep -qx 'fallback_from: zcode' "$rec.body"
-}
-
-@test "a failed qwen-code fallback ends the job without a third run" {
-  local id
-  export STUB_EXIT_SEQUENCE=76,76 STUB_NTFY_COUNT=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "retry this prompt"
-  [ "$status" -eq 0 ]
-  id=$(jq -r .job <<<"$output")
-  run --separate-stderr dispatch status "$id"
-  [ "$(jq -r .tool <<<"$output")" = qwen-code ]
-  [ "$(jq -r .fallback_from <<<"$output")" = zcode ]
-  [ "$(jq -r .state <<<"$output")" = failed ]
-  [ "$(jq -r .reason <<<"$output")" = 'exit 76' ]
-  [ "$(jq -r .runs <<<"$output")" -eq 2 ]
-  [ -f "$STUB_DIR/create.2" ]
-  [ ! -e "$STUB_DIR/create.3" ]
-  [ "$(cat "$STUB_DIR/ntfy-count.$id")" -eq 1 ]
-}
-
-@test "a fallback that cannot start ends failed with one notification" {
-  local id
-  export STUB_EXIT_SEQUENCE=76,0 STUB_NTFY_COUNT=1 STUB_CREATE_FAIL_ON=2
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "retry this prompt"
-  [ "$status" -eq 0 ]
-  id=$(jq -r .job <<<"$output")
-  run --separate-stderr dispatch status "$id"
-  [ "$(jq -r .state <<<"$output")" = failed ]
-  [ "$(jq -r .reason <<<"$output")" = "fallback did not start: container create failed" ]
-  [ "$(jq -r .runs <<<"$output")" -eq 2 ]
-  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/state")" = failed ]
-  [ "$(cat "$STUB_DIR/ntfy-count.$id")" -eq 1 ]
-}
-
 @test "a cancel before the container starts settles the run without starting it" {
   local id
   export STUB_CANCEL_ON_CREATE=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "cancel me"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "cancel me"
   id=$(jq -r .job <<<"$output")
   [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state")" = cancelled ]
   run ! grep -q '^docker start' "$STUB_DIR/argv.log"
@@ -1207,7 +1049,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
 @test "a cancel that lands during docker start kills the started container" {
   local id i
   export STUB_CANCEL_ON_START=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "cancel me"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "cancel me"
   id=$(jq -r .job <<<"$output")
   for ((i = 0; i < 250; i++)); do
     [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state" 2>/dev/null)" = cancelled ] && break
@@ -1217,81 +1059,48 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   grep -qx "docker kill cid0123" "$STUB_DIR/argv.log"
 }
 
-@test "a cancel during fallback setup keeps the fallback container from starting" {
-  local id i
-  export STUB_EXIT_SEQUENCE=76,0 STUB_NTFY_COUNT=1 STUB_CANCEL_ON_CREATE=2
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "retry this prompt"
-  [ "$status" -eq 0 ]
-  id=$(jq -r .job <<<"$output")
-  for ((i = 0; i < 250; i++)); do
-    [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/state" 2>/dev/null)" = cancelled ] && break
-    sleep 0.02
+@test "refresh settles a container that was created but never started once past the launch cutoff" {
+  local id=j-0123456789abcdef rdir
+  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/2"
+  mkdir -p "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/final" "$rdir"
+  printf '{"job":"%s","tool":"qwen-code","repo":"dryvist/nix-ai","tty":false}\n' "$id" \
+    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
+  echo cid0123 >"$rdir/cid"
+  echo starting >"$rdir/state"
+  date +%s >"$rdir/started"
+  export STUB_STATUS=created
+
+  run --separate-stderr dispatch refresh
+  [ "$(jq -c .settled <<<"$output")" = "[]" ]
+  [ "$(cat "$rdir/state")" = starting ]
+
+  echo $(($(date +%s) - 700)) >"$rdir/started"
+  run --separate-stderr dispatch refresh
+  [ "$(jq -c .settled <<<"$output")" = "[\"$id\"]" ]
+  [ "$(cat "$rdir/state")" = failed ]
+  [ "$(cat "$rdir/reason")" = "launch interrupted" ]
+  grep -qx "docker rm -f cid0123" "$STUB_DIR/argv.log"
+}
+
+@test "continue waits for the run state, not only the final marker" {
+  local id=j-0123456789abcdef rdir state
+  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
+  mkdir -p "$rdir/final"
+  printf '{"job":"%s","tool":"qwen-code","repo":"dryvist/nix-ai","tty":false}\n' "$id" \
+    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
+  for state in starting running; do
+    echo "$state" >"$rdir/state"
+    run --separate-stderr dispatch continue "$id" "next step"
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "agent-dispatch: job is still running" ]
+    [ ! -e "$AGENT_DISPATCH_STATE_DIR/$id/runs/2" ]
   done
-  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/state")" = cancelled ]
-  [ "$(grep -c '^docker start' "$STUB_DIR/argv.log")" -eq 1 ]
-  [ ! -e "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/prompt" ]
-}
-
-@test "exit 1 does not trigger the server fallback" {
-  local id
-  export STUB_EXIT=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
-  [ "$status" -eq 0 ]
-  id=$(jq -r .job <<<"$output")
-  run --separate-stderr dispatch status "$id"
-  [ "$(jq -r .tool <<<"$output")" = zcode ]
-  [ "$(jq -r .state <<<"$output")" = failed ]
-  [ "$(jq -r .reason <<<"$output")" = 'exit 1' ]
-  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
-  [ ! -e "$STUB_DIR/create.2" ]
-}
-
-@test "a non-zcode batch tool does not trigger the server fallback" {
-  local id
-  export STUB_EXIT=76
-  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
-  [ "$status" -eq 0 ]
-  id=$(jq -r .job <<<"$output")
-  run --separate-stderr dispatch status "$id"
-  [ "$(jq -r .tool <<<"$output")" = qwen-code ]
-  [ "$(jq -r .state <<<"$output")" = failed ]
-  [ "$(jq -r .reason <<<"$output")" = 'exit 76' ]
-  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
-  [ ! -e "$STUB_DIR/create.2" ]
-}
-
-@test "an empty server fallback tool disables the retry" {
-  local id
-  export AGENT_DISPATCH_FALLBACK_TOOL= STUB_EXIT=76
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
-  [ "$status" -eq 0 ]
-  id=$(jq -r .job <<<"$output")
-  run --separate-stderr dispatch status "$id"
-  [ "$(jq -r .tool <<<"$output")" = zcode ]
-  [ "$(jq -r .state <<<"$output")" = failed ]
-  [ "$(jq -r .reason <<<"$output")" = 'exit 76' ]
-  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
-  [ ! -e "$STUB_DIR/create.2" ]
-}
-
-@test "an invalid server fallback tool does not retry" {
-  local id
-  export AGENT_DISPATCH_FALLBACK_TOOL=unknown-tool STUB_EXIT=76
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
-  [ "$status" -eq 0 ]
-  id=$(jq -r .job <<<"$output")
-  run --separate-stderr dispatch status "$id"
-  [ "$(jq -r .tool <<<"$output")" = zcode ]
-  [ "$(jq -r .state <<<"$output")" = failed ]
-  [ "$(jq -r .reason <<<"$output")" = 'exit 76' ]
-  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
-  [ ! -e "$STUB_DIR/create.2" ]
 }
 
 @test "batch start stores its original prompt with mode 600" {
   local id path
   export STUB_NO_WAITER=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "private prompt text"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "private prompt text"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   path="$AGENT_DISPATCH_STATE_DIR/$id/runs/1/prompt"
@@ -1303,7 +1112,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
 # the container exits on wait call STUB_WAIT_CALLS.
 @test "the login token is renewed every half TTL while the container runs" {
   export STUB_LEASE=4 STUB_WAIT_CALLS=3 AGENT_DISPATCH_NTFY_JOBS=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   [ "$(run_state "$output")" = succeeded ]
   [ "$(grep -c '^docker wait' "$STUB_DIR/calls.log")" -eq 3 ]
@@ -1317,7 +1126,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
 
 @test "a failed renewal stops the container and fails the job; the token is still revoked" {
   export STUB_LEASE=4 STUB_WAIT_CALLS=99 STUB_RENEW_FAIL=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$(run_state "$output")" = failed ]
   [ "$(run_state "$output" .reason)" = "service token renewal failed" ]
   [ "$(renewals)" -eq 1 ]
@@ -1328,7 +1137,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
 @test "at the token's max TTL renewal stops and the run ends as a timeout" {
   # The renewal comes back shorter than the TTL: the token's max TTL is near.
   export STUB_LEASE=4 STUB_RENEW_LEASE=1 STUB_WAIT_CALLS=99
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$(run_state "$output")" = timeout ]
   [ "$(renewals)" -eq 1 ]
   grep -qx 'docker kill cid0123' "$STUB_DIR/argv.log"
@@ -1338,7 +1147,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
 @test "AGENT_TIMEOUT ends the run as a timeout before the token needs renewal" {
   local id
   export AGENT_TIMEOUT=1 STUB_WAIT_CALLS=99
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   id=$(jq -r .job <<<"$output")
   [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/budget")" = 1 ]
   [ "$(run_state "$output")" = timeout ]
@@ -1354,11 +1163,11 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
     printf '%s\n' 'ghs_test_secret' 'gho_test_secret' 'ghu_test_secret' 'github_pat_test_secret' \
       'sk-proj_test_secret' 'Authorization: Bearer authorization_test_secret' \
       'Bearer bearer_test_secret' 'X-Vault-Token: vault_test_secret' \
-      'AGENT_ROUTER_KEY=zcode-router-secret-value' \
+      'AGENT_ROUTER_KEY=qwen-code-router-secret-value' \
       'GH_TOKEN=abc123' 'last-log-line'
   } >"$STUB_DIR/container.log"
   export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_EXIT=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   [ "$(jq -r .state <<<"$output")" = failed ]
   [ "$(jq -r .reason <<<"$output")" = "exit 1" ]
@@ -1377,7 +1186,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   [ "$(grep -Fc '[REDACTED]' "$log")" -eq 10 ]
   for token in ghs_test_secret gho_test_secret ghu_test_secret github_pat_test_secret \
     sk-proj_test_secret authorization_test_secret bearer_test_secret vault_test_secret \
-    zcode-router-secret-value abc123; do
+    qwen-code-router-secret-value abc123; do
     ! grep -Fq "$token" "$log"
   done
   [ "$(ls -l "$log" | cut -c2-10)" = rw------- ]
@@ -1402,7 +1211,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   printf '%s\n' 'stdout-line' >"$STUB_DIR/container.log"
   printf '%s\n' 'ERROR opencode provider failed' 'AGENT_ROUTER_KEY=stderr-router-secret' >"$STUB_DIR/container.err"
   export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_DOCKER_STDERR_FILE="$STUB_DIR/container.err" STUB_EXIT=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   log="$AGENT_DISPATCH_STATE_DIR/$id/runs/1/log"
@@ -1423,7 +1232,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   done >"$STUB_DIR/container.log"
   export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log"
 
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   result="$AGENT_DISPATCH_STATE_DIR/$id/runs/1/result.txt"
@@ -1437,12 +1246,12 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
 
 @test "saved container logs redact bare injected credentials and preserve normal lines" {
   local id log dispatcher credential
-  dispatcher=$(make_dispatcher '{"zcode":{"env":["ZAI_SUBSCRIPTION_KEY"],"batchCapable":true}}')
-  credential=$(jq -r '.data.data.ZAI_API_KEY' "$BATS_TEST_DIRNAME/fixtures/zai-external.json")
+  dispatcher=$(make_dispatcher '{"qwen-code-qwencloud":{"env":["QWEN_CODE_ROUTER_KEY"],"routerKeyField":"QWEN_CODE_ROUTER_KEY","batchCapable":true}}')
+  credential=$(jq -r '.data.data.QWEN_CODE_ROUTER_KEY' "$BATS_TEST_DIRNAME/fixtures/bucket.json")
   printf '%s\n' "$credential" 'ordinary log line' >"$STUB_DIR/container.log"
   export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_EXIT=1
 
-  run --separate-stderr "$dispatcher" start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr "$dispatcher" start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   log="$AGENT_DISPATCH_STATE_DIR/$id/runs/1/log"
@@ -1454,12 +1263,12 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
 
 @test "status omits log fields and host logs redact router and GitHub key assignments" {
   local id log result
-  printf '%s\n' 'AGENT_ROUTER_KEY=zcode-router-secret-value' 'GH_TOKEN=abc123' >"$STUB_DIR/container.log"
+  printf '%s\n' 'AGENT_ROUTER_KEY=qwen-code-router-secret-value' 'GH_TOKEN=abc123' >"$STUB_DIR/container.log"
   printf '%s\n' 'X-Vault-Token: vault_test_secret' >>"$STUB_DIR/container.log"
   printf '%s\n' '{"env":{"ZAMMAD_HTTP_TOKEN": "json_test_secret","ZAMMAD_URL":"https://zammad.test"}}' \
     >>"$STUB_DIR/container.log"
   export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log"
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   log="$AGENT_DISPATCH_STATE_DIR/$id/runs/1/log"
@@ -1470,7 +1279,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   grep -Fxq 'GH_TOKEN=[REDACTED]' "$log"
   grep -Fxq 'X-Vault-Token: [REDACTED]' "$log"
   grep -Fxq '{"env":{"ZAMMAD_HTTP_TOKEN": "[REDACTED]","ZAMMAD_URL":"https://zammad.test"}}' "$log"
-  ! grep -Fq 'zcode-router-secret-value' "$log"
+  ! grep -Fq 'qwen-code-router-secret-value' "$log"
   ! grep -Fq 'vault_test_secret' "$log"
   ! grep -Fq 'json_test_secret' "$log"
   ! grep -Fq 'abc123' "$log"
@@ -1479,17 +1288,17 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   run --separate-stderr dispatch status "$id"
   [ "$status" -eq 0 ]
   jq -e '((has("log_tail") or has("log")) | not)' <<<"$output"
-  ! grep -Fq 'zcode-router-secret-value' <<<"$output"
+  ! grep -Fq 'qwen-code-router-secret-value' <<<"$output"
   ! grep -Fq 'vault_test_secret' <<<"$output"
   ! grep -Fq 'abc123' <<<"$output"
-  ! grep -Fq 'zcode-router-secret-value' "$result"
+  ! grep -Fq 'qwen-code-router-secret-value' "$result"
   [ "$(ls -l "$result" | cut -c2-10)" = rw------- ]
 }
 
 @test "cancel accepts a run mid-finalize and refuses a settled run" {
   local id
   export STUB_NO_WAITER=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   id=$(jq -r .job <<<"$output")
   mkdir "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/final"
   run --separate-stderr dispatch cancel "$id"
@@ -1503,7 +1312,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
 @test "cancel kills a running job; refresh settles it as cancelled" {
   local id rec
   export STUB_NO_WAITER=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   [ "$(jq -r .state <<<"$output")" = running ]
@@ -1530,84 +1339,10 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   grep -qx "docker rm -f cid0123" "$STUB_DIR/argv.log"
 }
 
-@test "refresh settles a container that was created but never started once past the launch cutoff" {
-  local id=j-0123456789abcdef rdir
-  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/2"
-  mkdir -p "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/final" "$rdir"
-  printf '{"job":"%s","tool":"qwen-code","repo":"dryvist/nix-ai","tty":false,"fallback_from":"zcode"}\n' "$id" \
-    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
-  echo retrying >"$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state"
-  echo cid0123 >"$rdir/cid"
-  echo starting >"$rdir/state"
-  date +%s >"$rdir/started"
-  export STUB_STATUS=created
-
-  run --separate-stderr dispatch refresh
-  [ "$(jq -c .settled <<<"$output")" = "[]" ]
-  [ "$(cat "$rdir/state")" = starting ]
-
-  echo $(($(date +%s) - 700)) >"$rdir/started"
-  run --separate-stderr dispatch refresh
-  [ "$(jq -c .settled <<<"$output")" = "[\"$id\"]" ]
-  [ "$(cat "$rdir/state")" = failed ]
-  [ "$(cat "$rdir/reason")" = "fallback did not start: launch interrupted" ]
-  grep -qx "docker rm -f cid0123" "$STUB_DIR/argv.log"
-}
-
-@test "refresh keeps retrying run with no manager pid inside the start grace" {
-  local id=j-0123456789abcdef rdir
-  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
-  mkdir -p "$rdir/final"
-  printf '{"job":"%s","tool":"zcode","repo":"dryvist/nix-ai"}\n' "$id" \
-    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
-  echo retrying >"$rdir/state"
-  date +%s >"$rdir/ended"
-
-  run --separate-stderr dispatch refresh
-  [ "$status" -eq 0 ]
-  [ "$(cat "$rdir/state")" = retrying ]
-  [ "$(jq --arg id "$id" '[.settled[] | select(. == $id)] | length' <<<"$output")" -eq 0 ]
-}
-
-@test "continue waits for the run state, not only the final marker" {
-  local id=j-0123456789abcdef rdir state
-  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
-  mkdir -p "$rdir/final"
-  printf '{"job":"%s","tool":"zcode","repo":"dryvist/nix-ai","tty":false}\n' "$id" \
-    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
-  for state in running retrying; do
-    echo "$state" >"$rdir/state"
-    run --separate-stderr dispatch continue "$id" "next step"
-    [ "$status" -eq 1 ]
-    [ "$stderr" = "agent-dispatch: job is still running" ]
-    [ ! -e "$AGENT_DISPATCH_STATE_DIR/$id/runs/2" ]
-  done
-}
-
-@test "refresh fails retrying run when its manager pid is dead" {
-  local id=j-0123456789abcdef rdir dead_pid
-  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
-  mkdir -p "$rdir/final" "$AGENT_DISPATCH_STATE_DIR/$id/manager"
-  printf '{"job":"%s","tool":"zcode","repo":"dryvist/nix-ai"}\n' "$id" \
-    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
-  echo retrying >"$rdir/state"
-  date +%s >"$rdir/ended"
-  printf '%s' 'original prompt' >"$rdir/prompt"
-  dead_pid=$(bash -c 'echo $$')
-  printf '%s\n' "$dead_pid" >"$AGENT_DISPATCH_STATE_DIR/$id/manager/pid"
-
-  run --separate-stderr dispatch refresh
-  [ "$status" -eq 0 ]
-  [ "$(cat "$rdir/state")" = failed ]
-  [ "$(cat "$rdir/reason")" = "fallback did not start: job manager unavailable after retrying" ]
-  [ ! -e "$rdir/prompt" ]
-  [ "$(jq --arg id "$id" '[.settled[] | select(. == $id)] | length' <<<"$output")" -eq 1 ]
-}
-
 @test "continue reuses the job token and workspace without another login" {
   local id waiter i
   export STUB_KEEP_WAITER=1 AGENT_DISPATCH_NTFY_JOBS=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "first"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "first"
   id=$(jq -r .job <<<"$output")
   # finalize writes the state file last, so wait for it rather than final/.
   for ((i = 0; i < 250; i++)); do
@@ -1644,7 +1379,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
 
 @test "refresh prunes finished jobs past retention: volume and state removed" {
   local id
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   id=$(jq -r .job <<<"$output")
   run --separate-stderr dispatch refresh
   [ "$(jq -c .pruned <<<"$output")" = "[]" ]
@@ -1663,19 +1398,19 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home="$BATS_TEST_TMPDIR/home"
   mkdir -p "$home"
-  printf '%s\n' "ZAI_SUBSCRIPTION_KEY=\$(touch $home/pwned)" \
+  printf '%s\n' "UNSUPPORTED_SECRET=\$(touch $home/pwned)" \
     'AGENT_ROUTER_BASE_URL=https://router.test/v1' 'AGENT_ROUTER_KEY=router-test-key' \
     'UV_INDEX_URL=https://cache.example.test/root/pypi/+simple/' \
     'PIP_INDEX_URL=https://cache.example.test/root/pypi/+simple/' \
     'PIP_TRUSTED_HOST=cache.example.test' >"$home/.agent-env"
   printf 'the prompt' >"$home/.agent-prompt"
-  echo '{"zcode":{"env":["ZAI_SUBSCRIPTION_KEY"]}}' >"$home/.agent-profiles.json"
-  run env -i PATH="$PATH" HOME="$home" AGENT_SANDBOX=1 AGENT_TOOL=nope AGENT_PROFILE=zcode \
+  echo '{"qwen-code-qwencloud":{"env":["UNSUPPORTED_SECRET"]}}' >"$home/.agent-profiles.json"
+  run env -i PATH="$PATH" HOME="$home" AGENT_SANDBOX=1 AGENT_TOOL=nope AGENT_PROFILE=qwen-code-qwencloud \
     bash -euo pipefail "$ENTRYPOINT"
   # Reaching the tool switch means the prompt and the profile's key loaded.
   [ "$status" -eq 64 ]
   [[ $output == *"unknown AGENT_TOOL 'nope'"* ]]
-  [ ! -e "$home/pwned" ]
+  run ! test -e "$home/pwned"
   [ ! -e "$home/.agent-env" ]
   [ ! -e "$home/.agent-prompt" ]
 }
@@ -1684,9 +1419,9 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home="$BATS_TEST_TMPDIR/reject-home"
   mkdir -p "$home"
-  printf '%s\n' '{"zcode":{"env":["ZAI_SUBSCRIPTION_KEY"]}}' >"$home/.agent-profiles.json"
-  printf '%s\n' 'ZAI_SUBSCRIPTION_KEY=valid' 'OPENBAO_APPROLE_OPEN_LLM_SECRET_ID=never-allowed' >"$home/.agent-env"
-  run env -i PATH="$PATH" HOME="$home" AGENT_SANDBOX=1 AGENT_TOOL=zcode AGENT_PROFILE=zcode \
+  printf '%s\n' '{"qwen-code-qwencloud":{"env":["UNSUPPORTED_SECRET"]}}' >"$home/.agent-profiles.json"
+  printf '%s\n' 'UNSUPPORTED_SECRET=valid' 'OPENBAO_APPROLE_OPEN_LLM_SECRET_ID=never-allowed' >"$home/.agent-env"
+  run env -i PATH="$PATH" HOME="$home" AGENT_SANDBOX=1 AGENT_TOOL=qwen-code AGENT_PROFILE=qwen-code-qwencloud \
     bash -euo pipefail "$ENTRYPOINT"
   [ "$status" -eq 64 ]
   [[ $output == *"unsupported value in .agent-env"* ]]
@@ -1707,7 +1442,7 @@ SH
 printf '%s\n' "$@" >"$STUB_DIR/opencode-local-argv"
 test "$AGENT_ROUTER_BASE_URL" = https://router.test/v1
 test "$AGENT_ROUTER_KEY" = router-test-key
-test -z "${ZAI_SUBSCRIPTION_KEY:-}"
+test -z "${UNSUPPORTED_SECRET:-}"
 SH
   run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
     AGENT_TOOL=opencode-local AGENT_PROMPT='route this' bash -euo pipefail "$ENTRYPOINT"
@@ -1724,7 +1459,7 @@ SH
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home="$BATS_TEST_TMPDIR/router-required-home" tools="$BATS_TEST_TMPDIR/router-required-tools"
   mkdir -p "$home" "$tools"
-  printf '%s\n' '{"opencode":{"env":[],"routerKeyField":"opencode_router_key"},"zai":{"env":["ZAI_SUBSCRIPTION_KEY"]}}' \
+  printf '%s\n' '{"opencode":{"env":[],"routerKeyField":"opencode_router_key"},"unsupported":{"env":["UNSUPPORTED_SECRET"]}}' \
     >"$home/.agent-profiles.json"
   bash_stub "$tools/id" <<'SH'
 echo 1000
@@ -1735,72 +1470,9 @@ SH
   [[ $output == *"requires AGENT_ROUTER_BASE_URL"* ]]
 
   run env -i PATH="$tools:$PATH" HOME="$home" AGENT_SANDBOX=1 AGENT_TOOL=opencode \
-    AGENT_PROFILE=zai AGENT_PROMPT='route this' bash -euo pipefail "$ENTRYPOINT"
+    AGENT_PROFILE=unsupported AGENT_PROMPT='route this' bash -euo pipefail "$ENTRYPOINT"
   [ "$status" -eq 64 ]
   [[ $output == *"requires its matching task profile"* ]]
-}
-
-@test "ZCode batch selects Flash and configures its Z.ai key from the container environment" {
-  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
-  local home="$BATS_TEST_TMPDIR/zcode-home" tools="$BATS_TEST_TMPDIR/zcode-tools"
-  mkdir -p "$home" "$tools"
-  printf '%s\n' '{"zcode":{"env":[],"trackerAccess":false,"ttyLogin":true}}' >"$home/.agent-profiles.json"
-  bash_stub "$tools/zcode-configure-key" <<'SH'
-printf '%s %s %s\n' "$ZAI_API_KEY" "$ZAI_MODEL" "${ZCODE_DEFAULT_MODEL:-}" >"$STUB_DIR/zcode-configured"
-printf '%s\n' "${ZCODE_CREDENTIAL_SECRET_FILE:-}" >"$STUB_DIR/zcode-secret-path"
-printf '%s\n' "${ZCODE_DEFAULT_MODEL:-}"
-SH
-  bash_stub "$tools/zcode" <<'SH'
-printf '%s\n' "$@" >"$STUB_DIR/zcode-argv"
-test -n "${ZCODE_CREDENTIAL_SECRET_FILE:-}"
-test -z "${ZAI_API_KEY:-}"
-test -z "${ZAI_MODEL:-}"
-test -z "${AGENT_ROUTER_KEY:-}"
-test -z "${AGENT_ROUTER_BASE_URL:-}"
-SH
-  bash_stub "$tools/id" <<'SH'
-echo 1000
-SH
-  run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=zcode AGENT_PROMPT='fix the test' ZAI_API_KEY=zai-batch-value \
-    bash -euo pipefail "$ENTRYPOINT"
-  [ "$status" -eq 65 ]
-  [[ $output == *"ZAI_MODEL is missing"* ]]
-  [ ! -e "$STUB_DIR/zcode-configured" ]
-  [ ! -e "$STUB_DIR/zcode-argv" ]
-
-  run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=zcode AGENT_PROMPT='fix the test' ZAI_API_KEY=zai-batch-value ZAI_MODEL=override-model-value \
-    ZCODE_DEFAULT_MODEL=glm-5.4 \
-    bash -euo pipefail "$ENTRYPOINT"
-  [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_DIR/zcode-argv")" = $'--prompt\nfix the test\n--mode\nyolo' ]
-  [ "$(cat "$STUB_DIR/zcode-configured")" = 'zai-batch-value override-model-value glm-5.3-flash' ]
-  [ "$(grep -c '^glm-5.3-flash$' <<<"$output")" -eq 1 ]
-  [[ "$output" != *'model=override-model-value'* ]]
-  [ -d "$home/.zcode" ]
-  # ZCode 4 refuses to start headless without a 32-4096 byte secret source.
-  [ "$(cat "$STUB_DIR/zcode-secret-path")" = "$home/.zcode/credential-secret" ]
-  [ "$(stat -c %a "$home/.zcode/credential-secret")" = 600 ]
-  [ "$(wc -c <"$home/.zcode/credential-secret")" -ge 32 ]
-}
-
-@test "ZCode batch exits 64 without ZAI_API_KEY before the tool runs" {
-  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
-  local home="$BATS_TEST_TMPDIR/zcode-nokey-home" tools="$BATS_TEST_TMPDIR/zcode-nokey-tools"
-  mkdir -p "$home" "$tools"
-  printf '%s\n' '{"zcode":{"env":[],"trackerAccess":false,"ttyLogin":true}}' >"$home/.agent-profiles.json"
-  bash_stub "$tools/id" <<'SH'
-echo 1000
-SH
-  bash_stub "$tools/zcode" <<'SH'
-touch "$STUB_DIR/zcode-ran"
-SH
-  run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=zcode AGENT_PROMPT='no key' bash -euo pipefail "$ENTRYPOINT"
-  [ "$status" -eq 64 ]
-  [[ $output == *"agent-entrypoint: zcode needs ZAI_API_KEY."* ]]
-  [ ! -e "$STUB_DIR/zcode-ran" ]
 }
 
 @test "OpenCode refuses to run with an existing config but missing router values" {
@@ -1934,11 +1606,11 @@ SH
   [ ! -e "$AGENT_DISPATCH_STATE_DIR" ]
 }
 
-@test "Qwen Code batch runs the router's medium capability in YOLO mode" {
+@test "Qwen Code batch defaults to the Qwen Cloud fast alias in YOLO mode" {
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home="$BATS_TEST_TMPDIR/qwen-code-home" tools="$BATS_TEST_TMPDIR/qwen-code-tools"
   mkdir -p "$home" "$tools"
-  printf '%s\n' '{"qwen-code":{"env":[],"routerKeyField":"QWEN_CODE_ROUTER_KEY"}}' >"$home/.agent-profiles.json"
+  printf '%s\n' '{"qwen-code-qwencloud":{"env":[],"routerKeyField":"QWEN_CODE_ROUTER_KEY"}}' >"$home/.agent-profiles.json"
   printf '%s\n' 'AGENT_ROUTER_BASE_URL=MODEL_ENDPOINT' 'AGENT_ROUTER_KEY=router-key-value' >"$home/.agent-env"
   bash_stub "$tools/id" <<'SH'
 echo 1000
@@ -1950,7 +1622,7 @@ SH
   run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
     AGENT_TOOL=qwen-code AGENT_PROMPT='fix the test' bash -euo pipefail "$ENTRYPOINT"
   [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_DIR/qwen-code-argv")" = $'--auth-type\nopenai\n--model\nmedium\n--openai-base-url\nMODEL_ENDPOINT\n--prompt\nfix the test\n--yolo' ]
+  [ "$(cat "$STUB_DIR/qwen-code-argv")" = $'--auth-type\nopenai\n--model\nqwencloud-fast\n--openai-base-url\nMODEL_ENDPOINT\n--prompt\nfix the test\n--yolo' ]
   [[ ! $(cat "$STUB_DIR/qwen-code-argv") =~ router-key-value ]]
   [ ! -e "$home/.agent-env" ]
 }
@@ -1969,7 +1641,7 @@ SH
   bash_stub "$tools/qwen" <<'SH'
 printf '%s\n' "$@" >"$STUB_DIR/qwen-argv"
 test "$OPENAI_API_KEY" = router-key-value
-test "$AGENT_ROUTER_KEY" = router-key-value
+test -z "${AGENT_ROUTER_KEY:-}"
 test "$AGENT_ROUTER_BASE_URL" = MODEL_ENDPOINT
 test "$AGENT_MODEL" = MODEL_ID
 SH
@@ -1999,84 +1671,35 @@ SH
   [ "$(cat "$STUB_DIR/cursor-key")" = unset ]
 }
 
-@test "zcode-web loads only the mounted service credentials and runs without a prompt" {
-  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
-  local home="$BATS_TEST_TMPDIR/service-home" tools="$BATS_TEST_TMPDIR/service-tools"
-  mkdir -p "$home" "$tools"
-  printf '%s\n' '{"zcode-web":{"env":["ZAI_SUBSCRIPTION_KEY","ZAI_MODEL","AGENT_WEB_TOKEN"]}}' >"$home/.agent-profiles.json"
-  printf '%s\n' 'ZAI_SUBSCRIPTION_KEY=zai-test-value' 'ZAI_MODEL=placeholder-web-model-id' \
-    'AGENT_WEB_TOKEN=token-test-value' >"$home/service.env"
-  bash_stub "$tools/id" <<'SH'
-echo 1000
-SH
-  bash_stub "$tools/zcode-configure-key" <<'SH'
-printf '%s\n' "$ZAI_API_KEY" >"$STUB_DIR/configured-key"
-SH
-  bash_stub "$tools/zcode-web-supervisor" <<'SH'
-printf '%s\n' "$ZCODE_SERVER_AUTH_TOKEN" "$ZCODE_SERVER_HOST" "$PORT" "$ZCODE_DATA_BASE_DIR" "$ZAI_MODEL" >"$STUB_DIR/server-env"
-SH
-  run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=zcode-web AGENT_SERVICE_ENV_FILE="$home/service.env" AGENT_PORT=8080 \
-    bash -euo pipefail "$ENTRYPOINT"
-  [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_DIR/configured-key")" = zai-test-value ]
-  local expected
-  expected=$(printf 'token-test-value\n0.0.0.0\n8080\n%s\nplaceholder-web-model-id\n' "$home/.zcode")
-  [ "$(cat "$STUB_DIR/server-env")" = "${expected%$'\n'}" ]
-
-  printf '%s\n' 'ZAI_SUBSCRIPTION_KEY=zai-test-value' 'AGENT_WEB_TOKEN=token-test-value' 'GH_TOKEN=unexpected' \
-    >"$home/service.env"
-  run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=zcode-web AGENT_SERVICE_ENV_FILE="$home/service.env" \
-    bash -euo pipefail "$ENTRYPOINT"
-  [ "$status" -eq 64 ]
-  [[ $output == *"unsupported name in ZCode service environment file"* ]]
-
-  printf '%s\n' 'ZAI_SUBSCRIPTION_KEY=zai-test-value' 'ZAI_MODEL=first-model' \
-    'ZAI_MODEL=second-model' 'AGENT_WEB_TOKEN=token-test-value' >"$home/service.env"
-  run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=zcode-web AGENT_SERVICE_ENV_FILE="$home/service.env" \
-    bash -euo pipefail "$ENTRYPOINT"
-  [ "$status" -eq 64 ]
-  [[ $output == *"duplicate ZAI_MODEL"* ]]
-
-  printf '%s\n' 'ZAI_SUBSCRIPTION_KEY=zai-test-value' 'ZAI_MODEL=' \
-    'AGENT_WEB_TOKEN=token-test-value' >"$home/service.env"
-  run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=zcode-web AGENT_SERVICE_ENV_FILE="$home/service.env" \
-    bash -euo pipefail "$ENTRYPOINT"
-  [ "$status" -eq 64 ]
-  [[ $output == *"ZAI_MODEL must not be empty"* ]]
-}
-
-@test "a terminal session runs the tool with no prompt and, for login tools, no router key" {
+@test "a terminal session runs OpenCode with no prompt or router key" {
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home="$BATS_TEST_TMPDIR/tty-home" tools="$BATS_TEST_TMPDIR/tty-tools"
   mkdir -p "$home" "$tools"
-  printf '%s\n' '{"zcode":{"env":[],"trackerAccess":false,"ttyLogin":true}}' >"$home/.agent-profiles.json"
+  printf '%s\n' '{"opencode":{"env":[],"routerKeyField":"opencode_router_key","trackerAccess":false,"ttyLogin":true}}' \
+    >"$home/.agent-profiles.json"
   bash_stub "$tools/id" <<'SH'
 echo 1000
 SH
-  bash_stub "$tools/zcode" <<'SH'
-printf '%s\n' "$#" >"$STUB_DIR/zcode-argc"
+  bash_stub "$tools/opencode" <<'SH'
+printf '%s\n' "$#" >"$STUB_DIR/opencode-argc"
 test -z "${AGENT_ROUTER_KEY:-}"
-test -z "${ZAI_API_KEY:-}"
-test -z "${ZAI_SUBSCRIPTION_KEY:-}"
+test -z "${AGENT_ROUTER_BASE_URL:-}"
 SH
   run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=zcode AGENT_TTY=1 bash -euo pipefail "$ENTRYPOINT"
+    AGENT_TOOL=opencode AGENT_TTY=1 AGENT_RUN_ID=j-1 bash -euo pipefail "$ENTRYPOINT"
   [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_DIR/zcode-argc")" = 0 ]
+  [ "$(cat "$STUB_DIR/opencode-argc")" = 0 ]
 
-  # Without the terminal flag the same tool still needs its Z.ai key.
+  # Without the terminal flag OpenCode still needs its router credentials.
   run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=zcode AGENT_PROMPT=x bash -euo pipefail "$ENTRYPOINT"
+    AGENT_TOOL=opencode AGENT_RUN_ID=run-router-required AGENT_PROMPT=x \
+    bash -euo pipefail "$ENTRYPOINT"
   [ "$status" -eq 64 ]
-  [[ $output == *"zcode needs ZAI_API_KEY"* ]]
+  [[ $output == *"AGENT_PROFILE 'opencode' requires AGENT_ROUTER_BASE_URL"* ]]
 }
 
 # publish_fixture <name> <gitleaks exit>: an origin holding old-file, and gh
-# and gitleaks stubs; sets $home $tools $origin. Each test writes its zcode
+# and gitleaks stubs; sets $home $tools $origin. Each test writes its qwen
 # stub.
 publish_fixture() {
   home="$BATS_TEST_TMPDIR/$1-home" tools="$BATS_TEST_TMPDIR/$1-tools" origin="$BATS_TEST_TMPDIR/$1-origin.git"
@@ -2089,10 +1712,7 @@ publish_fixture() {
   git -C "$seed" -c user.name=t -c user.email=t@t commit -q -m base
   git -C "$seed" push -q origin HEAD
   printf '%s\n' "$origin" >"$STUB_DIR/origin-path"
-  printf '%s\n' '{"zcode":{"env":[],"trackerAccess":false,"ttyLogin":true}}' >"$home/.agent-profiles.json"
-  bash_stub "$tools/zcode-configure-key" <<'SH'
-exit 0
-SH
+  printf '%s\n' '{"qwen-code-qwencloud":{"env":[],"trackerAccess":false}}' >"$home/.agent-profiles.json"
   bash_stub "$tools/id" <<'SH'
 echo 1000
 SH
@@ -2165,7 +1785,8 @@ SH
 fix_entry_fixture() {
   local branch=${3:-ci/fix} seed="$BATS_TEST_TMPDIR/$1-seed"
   publish_fixture "$1" "$2"
-  printf '%s\n' '{"zcode":{"env":[]},"shell":{"env":[]}}' >"$home/.agent-profiles.json"
+  printf '%s\n' '{"qwen-code-qwencloud":{"env":[],"trackerAccess":false},"shell":{"env":[]}}' \
+    >"$home/.agent-profiles.json"
   bash_stub "$tools/git" <<'SH'
 args=()
 for arg in "$@"; do
@@ -2184,13 +1805,14 @@ SH
 
 run_fix_entrypoint() {
   run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" REAL_GIT="$REAL_GIT" \
-    AGENT_SANDBOX=1 AGENT_MODE=fix AGENT_TOOL="${ENTRY_TOOL:-zcode}" AGENT_REPO=dryvist/nix-ai \
-    ZAI_API_KEY=zai-test-value ZAI_MODEL=test-model \
+    AGENT_SANDBOX=1 AGENT_MODE=fix AGENT_TOOL="${ENTRY_TOOL:-qwen-code-qwencloud}" AGENT_REPO=dryvist/nix-ai \
+    AGENT_ROUTER_KEY=router-test-value AGENT_ROUTER_BASE_URL=http://router.example.test/v1 \
+    AGENT_MODEL=qwencloud-fast \
     AGENT_BRANCH="$ENTRY_BRANCH" AGENT_EXPECTED_SHA="$ENTRY_EXPECTED_SHA" \
     AGENT_PROMPT="${ENTRY_PROMPT:-repair the failure}" bash -euo pipefail "$ENTRYPOINT"
 }
 
-# run_publish <run id> [NAME=value...]: the entrypoint in a terminal session.
+# run_publish <run id> [NAME=value...]: a routed Qwen Cloud batch run.
 run_publish() {
   local id=$1
   shift
@@ -2199,8 +1821,10 @@ run_publish() {
     STUB_PR_VIEW_FAIL="${STUB_PR_VIEW_FAIL:-}" STUB_PR_AUTO_MERGE="${STUB_PR_AUTO_MERGE:-}" \
     STUB_PR_READY_FAIL="${STUB_PR_READY_FAIL:-}" STUB_PR_MERGE_FAIL="${STUB_PR_MERGE_FAIL:-}" \
     STUB_PR_LIST_JSON="${STUB_PR_LIST_JSON:-}" \
-    AGENT_SANDBOX=1 \
-    AGENT_TOOL=zcode AGENT_TTY=1 AGENT_REPO=dryvist/nix-ai AGENT_RUN_ID="$id" "$@" \
+    AGENT_SANDBOX=1 AGENT_ROUTER_KEY=router-test-value \
+    AGENT_ROUTER_BASE_URL=http://router.example.test/v1 AGENT_MODEL=qwencloud-fast \
+    AGENT_TOOL=qwen-code-qwencloud AGENT_REPO=dryvist/nix-ai AGENT_RUN_ID="$id" \
+    AGENT_PROMPT='publish test prompt' "$@" \
     bash -euo pipefail "$ENTRYPOINT"
 }
 
@@ -2211,7 +1835,7 @@ run_publish() {
   expected=$ENTRY_EXPECTED_SHA
   mkdir -p "$home/work/.agent-fix"
   : >"$home/work/.agent-fix/preseed"
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 test ! -e "$HOME/work/.agent-fix/preseed"
 echo updated >old-file
 echo untracked >untracked
@@ -2240,7 +1864,7 @@ SH
   local home tools expected
   fix_entry_fixture workflow-patch 0 ci/fix
   expected=$ENTRY_EXPECTED_SHA
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 mkdir -p .github/workflows
 printf 'name: check\non: push\n' >.github/workflows/x.yml
 SH
@@ -2258,7 +1882,7 @@ SH
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home tools
   fix_entry_fixture failed-workflow-patch 0 ci/fix
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 mkdir -p .github/workflows
 printf 'name: check\non: push\n' >.github/workflows/x.yml
 exit 37
@@ -2273,7 +1897,7 @@ SH
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home tools
   fix_entry_fixture workflow-mixed 0 ci/fix
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 mkdir -p .github/workflows
 printf 'name: check\non: push\n' >.github/workflows/x.yml
 printf 'ordinary change\n' >src-change.txt
@@ -2304,7 +1928,7 @@ SH
   fix_entry_fixture empty 0 ci/fix
   mkdir -p "$home/work/.agent-fix"
   : >"$home/work/.agent-fix/preseed"
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 exit 23
 SH
   run_fix_entrypoint
@@ -2324,7 +1948,7 @@ SH
   git -C "$seed" -c user.name=t -c user.email=t@t commit -q -m "add fix script"
   git -C "$seed" push -q origin HEAD
   ENTRY_EXPECTED_SHA=$(git -C "$seed" rev-parse HEAD)
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 printf 'echo two\n' >fix.sh
 git add fix.sh
 SH
@@ -2338,7 +1962,7 @@ SH
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   fix_entry_fixture moved 0 ci/fix
   ENTRY_EXPECTED_SHA=ffffffffffffffffffffffffffffffffffffffff
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 touch "$STUB_DIR/tool-ran"
 SH
   run_fix_entrypoint
@@ -2351,7 +1975,7 @@ SH
 @test "fix entrypoint falls back to the expected commit and emits no outputs when gitleaks finds a secret" {
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   fix_entry_fixture blocked 1
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 echo candidate >secret.txt
 git add secret.txt
 git commit -q -m 'tool subject'
@@ -2367,7 +1991,7 @@ SH
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home tools origin head
   publish_fixture signed 0
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 echo change >tool-file
 git rm -q old-file
 git add tool-file
@@ -2375,7 +1999,7 @@ git commit -q -m "tool commit"
 SH
   run_publish j-1 AGENT_PROMPT='private brief text'
   [ "$status" -eq 0 ]
-  grep -Fq 'pr create --head agent/zcode/j-1' "$STUB_DIR/pr-create.argv"
+  grep -Fq 'pr create --head agent/qwen-code-qwencloud/j-1' "$STUB_DIR/pr-create.argv"
   grep -Fq -- '--title tool commit --body tool commit' "$STUB_DIR/pr-create.argv"
   run ! grep -Fq 'private brief text' "$STUB_DIR/pr-create.argv"
   run ! grep -Fq 'private brief text' "$STUB_DIR/commit.json"
@@ -2388,11 +2012,11 @@ SH
       {path: "old-file", mode: "100644", type: "blob", sha: null},
       {path: "tool-file", mode: "100644", type: "blob", sha: "blob001"}]' "$STUB_DIR/tree.json"
   jq -e --arg h "$head" '
-    .message == "feat(agent): zcode run j-1\n\n- tool commit" and .tree == "tree-new" and
+    .message == "feat(agent): qwen-code-qwencloud run j-1\n\n- tool commit" and .tree == "tree-new" and
     .parents == [$h]' "$STUB_DIR/commit.json"
-  grep -qx "api repos/dryvist/nix-ai/git/refs -f ref=refs/heads/agent/zcode/j-1 -f sha=commit-new" "$STUB_DIR/gh-api.log"
+  grep -qx "api repos/dryvist/nix-ai/git/refs -f ref=refs/heads/agent/qwen-code-qwencloud/j-1 -f sha=commit-new" "$STUB_DIR/gh-api.log"
   [ ! -e "$STUB_DIR/ref-update.json" ]
-  run ! git -C "$origin" rev-parse --verify -q refs/heads/agent/zcode/j-1
+  run ! git -C "$origin" rev-parse --verify -q refs/heads/agent/qwen-code-qwencloud/j-1
   [ "$(cat "$home/work/.agent-pr-url")" = https://github.com/dryvist/nix-ai/pull/7 ]
 }
 
@@ -2401,28 +2025,28 @@ SH
   local home tools origin seed head
   publish_fixture newer-head 0
   seed="$BATS_TEST_TMPDIR/newer-head-seed"
-  git -C "$seed" checkout -qb agent/zcode/j-newer-head
+  git -C "$seed" checkout -qb agent/qwen-code-qwencloud/j-newer-head
   echo release >"$seed/release-file"
   git -C "$seed" add release-file
   git -C "$seed" -c user.name=t -c user.email=t@t commit -q -m "release commit"
-  git -C "$seed" push -q origin HEAD:refs/heads/agent/zcode/j-newer-head
-  bash_stub "$tools/zcode" <<'SH'
+  git -C "$seed" push -q origin HEAD:refs/heads/agent/qwen-code-qwencloud/j-newer-head
+  bash_stub "$tools/qwen" <<'SH'
 echo change >tool-file
 git add tool-file
 git commit -q -m "tool commit"
 SH
   run_publish j-newer-head
   [ "$status" -eq 0 ]
-  head=$(git -C "$origin" rev-parse refs/heads/agent/zcode/j-newer-head)
+  head=$(git -C "$origin" rev-parse refs/heads/agent/qwen-code-qwencloud/j-newer-head)
   jq -se '. == [{content: "Y2hhbmdlCg==", encoding: "base64"}]' "$STUB_DIR/blobs.jsonl"
   jq -e --arg t "$(git -C "$origin" rev-parse "$head^{tree}")" '
     .base_tree == $t and .tree == [
       {path: "tool-file", mode: "100644", type: "blob", sha: "blob001"}]' "$STUB_DIR/tree.json"
   run ! grep -Fq release-file "$STUB_DIR/tree.json"
   jq -e --arg h "$head" '
-    .message == "feat(agent): zcode run j-newer-head\n\n- tool commit" and .tree == "tree-new" and
+    .message == "feat(agent): qwen-code-qwencloud run j-newer-head\n\n- tool commit" and .tree == "tree-new" and
     .parents == [$h]' "$STUB_DIR/commit.json"
-  grep -Fq 'api -X PATCH repos/dryvist/nix-ai/git/refs/heads/agent/zcode/j-newer-head' "$STUB_DIR/gh-api.log"
+  grep -Fq 'api -X PATCH repos/dryvist/nix-ai/git/refs/heads/agent/qwen-code-qwencloud/j-newer-head' "$STUB_DIR/gh-api.log"
   [ "$(cat "$home/work/.agent-pr-url")" = https://github.com/dryvist/nix-ai/pull/7 ]
 }
 
@@ -2430,7 +2054,7 @@ SH
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home tools origin head
   publish_fixture delete-only 0
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 git rm -q old-file
 git commit -q -m "tool commit"
 SH
@@ -2442,9 +2066,9 @@ SH
     .base_tree == $t and .tree == [
       {path: "old-file", mode: "100644", type: "blob", sha: null}]' "$STUB_DIR/tree.json"
   jq -e --arg h "$head" '
-    .message == "feat(agent): zcode run j-delete\n\n- tool commit" and .tree == "tree-new" and
+    .message == "feat(agent): qwen-code-qwencloud run j-delete\n\n- tool commit" and .tree == "tree-new" and
     .parents == [$h]' "$STUB_DIR/commit.json"
-  grep -qx "api repos/dryvist/nix-ai/git/refs -f ref=refs/heads/agent/zcode/j-delete -f sha=commit-new" \
+  grep -qx "api repos/dryvist/nix-ai/git/refs -f ref=refs/heads/agent/qwen-code-qwencloud/j-delete -f sha=commit-new" \
     "$STUB_DIR/gh-api.log"
   [ "$(cat "$home/work/.agent-pr-url")" = https://github.com/dryvist/nix-ai/pull/7 ]
 }
@@ -2453,7 +2077,7 @@ SH
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home tools origin
   publish_fixture empty-run 0
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 git commit -q --allow-empty -m "empty commit"
 SH
   run_publish j-empty-run
@@ -2470,7 +2094,7 @@ SH
   local home tools origin
   publish_fixture own-pr 0
   STUB_PR_LIST_JSON='[{"url":"https://github.com/dryvist/nix-ai/pull/9"}]'
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 git checkout -qb test/role-include-targets
 echo change >tool-file
 git add tool-file
@@ -2491,7 +2115,7 @@ SH
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home tools origin
   publish_fixture tool-branch 0
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 git checkout -qb test/tool-branch
 echo change >tool-file
 git add tool-file
@@ -2501,19 +2125,19 @@ SH
   run_publish j-tool-branch
   [ "$status" -eq 0 ]
   grep -Fq 'pr list --head test/tool-branch --state open --json url' "$STUB_DIR/pr-list.argv"
-  grep -Fq 'pr create --head agent/zcode/j-tool-branch' "$STUB_DIR/pr-create.argv"
+  grep -Fq 'pr create --head agent/qwen-code-qwencloud/j-tool-branch' "$STUB_DIR/pr-create.argv"
   [ "$(cat "$home/work/.agent-pr-url")" = https://github.com/dryvist/nix-ai/pull/7 ]
 }
 
 @test "the entrypoint fetches origin and creates an untracked run branch from origin/HEAD" {
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
-  local home tools origin fetch_line head_line branch_line branch=agent/zcode/j-fresh-base
+  local home tools origin fetch_line head_line branch_line branch=agent/qwen-code-qwencloud/j-fresh-base
   publish_fixture fresh-base 0
   bash_stub "$tools/git" <<SH
 printf '%s\\n' "\$*" >>"\$STUB_DIR/git.log"
 exec "$REAL_GIT" "\$@"
 SH
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 echo change >tool-file
 git add tool-file
 git commit -q -m 'tool commit'
@@ -2540,7 +2164,7 @@ SH
 printf '%s\\n' "\$*" >>"\$STUB_DIR/git.log"
 exec "$REAL_GIT" "\$@"
 SH
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 exit 0
 SH
 
@@ -2565,7 +2189,7 @@ if [ "\${2:-}" = origin ] && [ "\${3:-}" = '+refs/pull/*/head:refs/remotes/origi
 fi
 exec "$REAL_GIT" "\$@"
 SH
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 echo change >tool-file
 git add tool-file
 git commit -q -m 'tool commit'
@@ -2583,15 +2207,15 @@ SH
   local home tools origin
   publish_fixture not-draft-create-fail 0
   export STUB_PR_CREATE_FAIL=1
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 echo change >tool-file
 git add tool-file
 git commit -q -m "tool commit"
 SH
   run_publish j-1
   [ "$status" -eq 0 ]
-  grep -Fq 'pr create --head agent/zcode/j-1' "$STUB_DIR/pr-create.argv"
-  grep -Fq 'pr view agent/zcode/j-1 --json url,isDraft,autoMergeRequest' "$STUB_DIR/gh.log"
+  grep -Fq 'pr create --head agent/qwen-code-qwencloud/j-1' "$STUB_DIR/pr-create.argv"
+  grep -Fq 'pr view agent/qwen-code-qwencloud/j-1 --json url,isDraft,autoMergeRequest' "$STUB_DIR/gh.log"
   [ "$(cat "$home/work/.agent-pr-url")" = https://github.com/dryvist/nix-ai/pull/7 ]
   run ! grep -Eq 'pr (ready|merge)' "$STUB_DIR/gh.log"
 }
@@ -2601,7 +2225,7 @@ SH
   local home tools origin
   publish_fixture lookup-fail 0
   export STUB_PR_CREATE_FAIL=1 STUB_PR_VIEW_FAIL=1
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 echo change >tool-file
 git add tool-file
 git commit -q -m "tool commit"
@@ -2609,7 +2233,7 @@ SH
   run_publish j-1
   [ "$status" -ne 0 ]
   [[ $output == *"PR creation failed"* ]]
-  grep -Fq 'pr view agent/zcode/j-1 --json url,isDraft,autoMergeRequest' "$STUB_DIR/gh.log"
+  grep -Fq 'pr view agent/qwen-code-qwencloud/j-1 --json url,isDraft,autoMergeRequest' "$STUB_DIR/gh.log"
   [ ! -e "$home/work/.agent-pr-url" ]
   run ! grep -Eq 'pr (ready|merge)' "$STUB_DIR/gh.log"
 }
@@ -2620,7 +2244,7 @@ SH
   branch=caller-branch-sentinel
   publish_fixture empty-pr-url 0
   export STUB_PR_CREATE_FAIL=1
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 echo change >tool-file
 git add tool-file
 git commit -q -m "tool commit"
@@ -2629,7 +2253,7 @@ SH
   [ "$status" -ne 0 ]
   diagnostic=$(grep -F 'agent-entrypoint: PR lookup returned no URL' <<<"$output")
   [ "$diagnostic" = "agent-entrypoint: PR lookup returned no URL; refusing to report success." ]
-  grep -Fq "pr view agent/zcode/$branch --json url,isDraft,autoMergeRequest" "$STUB_DIR/gh.log"
+  grep -Fq "pr view agent/qwen-code-qwencloud/$branch --json url,isDraft,autoMergeRequest" "$STUB_DIR/gh.log"
   [ ! -e "$home/work/.agent-pr-url" ]
 }
 
@@ -2638,7 +2262,7 @@ SH
   local home tools origin
   publish_fixture draft-found 0
   export STUB_PR_CREATE_FAIL=1 STUB_PR_DRAFT=1
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 echo change >tool-file
 git add tool-file
 git commit -q -m "tool commit"
@@ -2654,7 +2278,7 @@ SH
   local home tools origin
   publish_fixture draft-stuck 0
   export STUB_PR_CREATE_FAIL=1 STUB_PR_DRAFT=1 STUB_PR_READY_FAIL=1
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 echo change >tool-file
 git add tool-file
 git commit -q -m "tool commit"
@@ -2672,7 +2296,7 @@ SH
   local home tools origin
   publish_fixture auto-merge-armed 0
   export STUB_PR_AUTO_MERGE=1
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 echo change >tool-file
 git add tool-file
 git commit -q -m "tool commit"
@@ -2689,7 +2313,7 @@ SH
   local home tools origin
   publish_fixture auto-merge-stuck 0
   export STUB_PR_AUTO_MERGE=1 STUB_PR_MERGE_FAIL=1
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 echo change >tool-file
 git add tool-file
 git commit -q -m "tool commit"
@@ -2704,7 +2328,7 @@ SH
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home tools origin
   publish_fixture blocked 1
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 echo change >tool-file
 git add tool-file
 git commit -q -m "tool commit"
@@ -2719,7 +2343,7 @@ SH
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home tools origin
   publish_fixture mode 0
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 chmod +x old-file
 git commit -q -am "make it executable"
 SH
@@ -2734,7 +2358,7 @@ SH
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home tools origin
   publish_fixture symlink 0
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 ln -s old-file link
 git add link
 git commit -q -m "add a link"
@@ -2755,7 +2379,7 @@ SH
   git -C "$seed" add fix.sh
   git -C "$seed" -c user.name=t -c user.email=t@t commit -q -m "add script"
   git -C "$seed" push -q origin HEAD
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 printf 'echo two\n' >fix.sh
 git add fix.sh
 git commit -q -m "tool commit"
@@ -2767,7 +2391,7 @@ SH
   jq -e --arg t "$(git -C "$origin" rev-parse "$head^{tree}")" '
     .base_tree == $t and .tree == [
       {path: "fix.sh", mode: "100755", type: "blob", sha: "blob001"}]' "$STUB_DIR/tree.json"
-  grep -qx "api repos/dryvist/nix-ai/git/refs -f ref=refs/heads/agent/zcode/j-exec -f sha=commit-new" \
+  grep -qx "api repos/dryvist/nix-ai/git/refs -f ref=refs/heads/agent/qwen-code-qwencloud/j-exec -f sha=commit-new" \
     "$STUB_DIR/gh-api.log"
 }
 
@@ -2776,8 +2400,8 @@ SH
   local home tools origin seed
   publish_fixture ff-update 0
   seed="$BATS_TEST_TMPDIR/ff-update-seed"
-  git -C "$seed" push -q origin HEAD:refs/heads/agent/zcode/j-ff
-  bash_stub "$tools/zcode" <<'SH'
+  git -C "$seed" push -q origin HEAD:refs/heads/agent/qwen-code-qwencloud/j-ff
+  bash_stub "$tools/qwen" <<'SH'
 echo change >tool-file
 git add tool-file
 git commit -q -m "tool commit"
@@ -2785,15 +2409,15 @@ SH
   run_publish j-ff
   [ "$status" -eq 0 ]
   jq -e '.sha == "commit-new" and .force == false' "$STUB_DIR/ref-update.json"
-  grep -q -- "-X PATCH repos/dryvist/nix-ai/git/refs/heads/agent/zcode/j-ff" "$STUB_DIR/gh-api.log"
-  run ! grep -q "git/refs -f ref=refs/heads/agent/zcode/j-ff" "$STUB_DIR/gh-api.log"
+  grep -q -- "-X PATCH repos/dryvist/nix-ai/git/refs/heads/agent/qwen-code-qwencloud/j-ff" "$STUB_DIR/gh-api.log"
+  run ! grep -q "git/refs -f ref=refs/heads/agent/qwen-code-qwencloud/j-ff" "$STUB_DIR/gh-api.log"
 }
 
 @test "a workflow file change is refused before anything reaches origin" {
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home tools origin
   publish_fixture workflow 0
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 mkdir -p .github/workflows
 echo 'on: push' >.github/workflows/nightly.yml
 git add .github/workflows/nightly.yml
@@ -2811,7 +2435,7 @@ SH
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home tools origin
   publish_fixture size 0
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 head -c 4096 /dev/zero >big-file
 git add big-file
 git commit -q -m "big"
@@ -2827,7 +2451,7 @@ SH
   export STUB_FIX_RUNNING_COUNT=3
   local prompt
   prompt=$(fix_prompt "repair this failure")
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai ci/fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai ci/fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 75 ]
   [ "$output" = '{"error":"busy"}' ]
   [ ! -e "$AGENT_DISPATCH_STATE_DIR" ]
@@ -2839,7 +2463,7 @@ SH
 @test "continue refuses a fix job and status reports its commit field" {
   local prompt id
   prompt=$(fix_prompt "repair this failure")
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   jq -e '.mode == "fix" and .branch == "feature/ci-fix" and .expected_sha == $sha and .commit == ""' \
@@ -2856,7 +2480,7 @@ SH
   set_fix_outputs "$(fix_add_json src/fix.txt 'fixed content')"
   export STUB_CONTENTS_404=1 STUB_FIX_BRANCH_EXISTS=1
   prompt=$(fix_prompt "repair this failure")
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .state <<<"$output")" = succeeded ]
   [ "$(jq -r .commit <<<"$output")" = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ]
@@ -2869,9 +2493,9 @@ SH
   has_pair -e "AGENT_EXPECTED_SHA=$FIX_SHA"
   env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
   [[ ! $env_data =~ GH_TOKEN|GITHUB_TOKEN ]]
-  [[ ! $env_data =~ AGENT_ROUTER|ZAI_|VIKUNJA_|ZAMMAD_ ]]
-  grep -q 'GET https://bao.test/v1/auth/approle/role/sandbox-zcode-read/role-id' "$STUB_DIR/calls.log"
-  run ! grep -q 'sandbox-agent-' "$STUB_DIR/calls.log"
+  [[ ! $env_data =~ UNSUPPORTED_|VIKUNJA_|ZAMMAD_ ]]
+  grep -qx 'AGENT_ROUTER_BASE_URL=https://router.test/v1' <<<"$env_data"
+  grep -q 'GET https://bao.test/v1/auth/approle/role/sandbox-agent-read/role-id' "$STUB_DIR/calls.log"
   [ "$(line_of 'DELETE https://api.github.com/installation/token')" -lt "$(line_of 'docker create')" ]
   [ "$(last_line_of 'POST https://bao.test/v1/github-agents/token')" -gt "$(line_of 'docker wait')" ]
   read_mint=""
@@ -2896,7 +2520,7 @@ SH
   local prompt
   prompt=$(fix_prompt "repair this failure")
   export STUB_FIX_BRANCH_EXISTS=1
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .state <<<"$output")" = no-change ]
   [ "$(jq -r .commit <<<"$output")" = "" ]
@@ -2909,14 +2533,14 @@ SH
   set_fix_outputs "$(fix_add_json src/fix.txt 'fixed content')"
   export STUB_CONTENTS_404=1 STUB_FIX_BRANCH_EXISTS=1
   prompt=$(fix_prompt "repair this failure")
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   [ "$(jq -r .state <<<"$output")" = succeeded ]
   graphql=$(http_rec 'POST https://api.github.com/graphql')
   jq -e --arg sha "$FIX_SHA" '.variables.input.expectedHeadOid == $sha and
     .variables.input.message.headline == "fix: repair test" and
-    .variables.input.message.body == "CI-Resolver-Attempt: 2\nCI-Resolver-Tier: t2\nCI-Resolver-Signature: abcdef012345\n\nAssisted-by: zcode (nix-agent-sandbox)" and
+    .variables.input.message.body == "CI-Resolver-Attempt: 2\nCI-Resolver-Tier: t2\nCI-Resolver-Signature: abcdef012345\n\nAssisted-by: qwen-code (nix-agent-sandbox)" and
     .variables.input.fileChanges.additions == [{path: "src/fix.txt", contents: "Zml4ZWQgY29udGVudA=="}]' \
     "$graphql.body"
   [ "$(jq -r .commit <<<"$output")" = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ]
@@ -2931,7 +2555,7 @@ SH
   set_fix_outputs "$(fix_add_json src/fix.txt 'fixed content')"
   export STUB_CONTENTS_404=1 STUB_DEFAULT_BRANCH=trunk
   prompt=$(fix_prompt "repair this failure")
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/new-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/new-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .state <<<"$output")" = succeeded ]
   [ "$(jq -r .pr <<<"$output")" = https://github.com/dryvist/nix-ai/pull/8 ]
@@ -2954,7 +2578,7 @@ SH
   export STUB_CONTENTS_404=1 STUB_DEFAULT_BRANCH=trunk STUB_SCOPE_REPO=DryVist/NIX-AI
   export STUB_FIX_PR_URL=https://github.com/dryvist/nix-ai/pull/8
   prompt=$(fix_prompt "repair this failure")
-  run --separate-stderr dispatch fix zcode DryVist/NIX-AI feature/new-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code DryVist/NIX-AI feature/new-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   job=$(jq -r .job <<<"$output")
   status_json=$output
@@ -2977,7 +2601,7 @@ SH
   export STUB_CONTENTS_404=1 STUB_DEFAULT_BRANCH=trunk
   prompt=$(fix_prompt "repair this failure")
   export STUB_FIX_PR_URL=https://github.com/other/repo/pull/8
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/new-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/new-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   job=$(jq -r .job <<<"$output")
   state=running attempts=0
@@ -2999,7 +2623,7 @@ SH
   export STUB_CONTENTS_404=1 STUB_DEFAULT_BRANCH=trunk
   export STUB_FIX_PR_URL=https://github.com/dryvist/nix-ai/pull/eight
   prompt=$(fix_prompt "repair this failure")
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/new-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/new-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   job=$(jq -r .job <<<"$output")
   state=running attempts=0
@@ -3034,7 +2658,7 @@ SH
   set_fix_outputs "$(fix_add_json src/fix.txt 'fixed content')"
   export STUB_CONTENTS_404=1 STUB_HEAD_MOVED=1
   prompt=$(fix_prompt "repair this failure")
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/new-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/new-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .state <<<"$output")" = failed ]
   [ "$(jq -r .reason <<<"$output")" = 'head moved' ]
@@ -3051,7 +2675,7 @@ SH
     "$(fix_delete_json 'src/tests/test_fix.py')"; do
     set_fix_outputs "$json"
     export STUB_CONTENTS_404=1
-    run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+    run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
     [ "$status" -eq 0 ]
     id=$(jq -r .job <<<"$output")
     for ((attempt = 0; attempt < 100; attempt++)); do
@@ -3069,7 +2693,7 @@ SH
 
   set_fix_outputs "$(fix_add_json 'src/fix.py' $'flag = True  # noqa\n')"
   export STUB_CONTENTS_404=1
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .reason <<<"$output")" = 'guard: suppression line' ]
   [ "$(grep -c 'POST https://api.github.com/graphql' "$STUB_DIR/calls.log" || true)" -eq 0 ]
@@ -3077,7 +2701,7 @@ SH
   rm -rf "$STUB_DIR/fix"
   json=$(jq -cn '{additions: [range(0; 21) | {path: ("src/file" + tostring), contents: "eA=="}], deletions: []}')
   set_fix_outputs "$json"
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .reason <<<"$output")" = 'guard: too many files' ]
   [ "$(grep -c 'POST https://api.github.com/graphql' "$STUB_DIR/calls.log" || true)" -eq 0 ]
@@ -3089,7 +2713,7 @@ SH
   base=$(printf 'def test_one():\n    assert True\ndef test_two():\n    assert True\n' | base64 | tr -d '\n')
   export STUB_BASE_CONTENT="$base"
   set_fix_outputs "$(fix_add_json tests/test_fixture.py $'def test_one():\n    pass\n')"
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .reason <<<"$output")" = 'guard: test removal' ]
   [ "$(grep -c 'POST https://api.github.com/graphql' "$STUB_DIR/calls.log" || true)" -eq 0 ]
@@ -3098,12 +2722,12 @@ SH
 
 @test "fix refuses delivered profile and router credential values in additions" {
   local prompt dispatcher json job state attempts
-  dispatcher=$(make_dispatcher '{"opencode":{"env":["ZAI_SUBSCRIPTION_KEY"],"routerKeyField":"OPENCODE_ROUTER_KEY","trackerAccess":false,"batchCapable":true}}')
+  dispatcher=$(make_dispatcher '{"opencode":{"env":["OPENCODE_ROUTER_KEY","QWEN_CODE_ROUTER_KEY"],"routerKeyField":"OPENCODE_ROUTER_KEY","trackerAccess":false,"batchCapable":true}}')
   prompt=$(fix_prompt "repair this failure")
   export STUB_CONTENTS_404=1
   for json in \
-    "$(fix_add_json src/credential.txt 'prefix zai-secret-value suffix')" \
     "$(fix_add_json src/credential.txt 'prefix opencode-router-secret-value suffix')" \
+    "$(fix_add_json src/credential.txt 'prefix qwen-code-router-secret-value suffix')" \
     "$(fix_add_json docs/endpoint.md 'base: https://router.test/v1')"; do
     set_fix_outputs "$json"
     run --separate-stderr "$dispatcher" fix opencode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
@@ -3146,7 +2770,7 @@ SH
   prompt=$(fix_prompt "repair this failure")
   set_fix_outputs "$(fix_add_json src/deep/fix.txt 'fixed content')"
   export STUB_CONTENTS_404=1
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .state <<<"$output")" = succeeded ]
   [ "$(cat "$STUB_DIR/scan.list")" = ./src/deep/fix.txt ]
@@ -3156,7 +2780,7 @@ SH
   rm -rf "$STUB_DIR/fix"
   export STUB_GITLEAKS_FAIL=1
   set_fix_outputs "$(fix_add_json src/fix.txt 'fixed content')"
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .reason <<<"$output")" = 'guard: gitleaks' ]
   [ "$(grep -c 'POST https://api.github.com/graphql' "$STUB_DIR/calls.log" || true)" -eq 1 ]
@@ -3169,7 +2793,7 @@ SH
   benign=$(fix_add_json src/fix.txt 'benign')
   set_fix_outputs "$malicious"$'\n'"$benign"
   export STUB_CONTENTS_404=1
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .reason <<<"$output")" = 'guard: invalid changes.json' ]
   [ "$(grep -c 'POST https://api.github.com/graphql' "$STUB_DIR/calls.log" || true)" -eq 0 ]
@@ -3183,7 +2807,7 @@ SH
   patch=$'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml\nnew file mode 100644\n--- /dev/null\n+++ b/.github/workflows/x.yml\n@@ -0,0 +1 @@\n+name: check\n'
   set_fix_outputs "$changes" "$patch"
   export STUB_EXIT=67 STUB_CONTENTS_404=1
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .state <<<"$output")" = patch-ready ]
   [ "$(jq -r .reason <<<"$output")" = 'workflow paths need a trusted publisher' ]
@@ -3208,7 +2832,7 @@ SH
   patch=$'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml\nnew file mode 100644\n--- /dev/null\n+++ b/.github/workflows/x.yml\n@@ -0,0 +1 @@\n+name: check\ndiff --git a/src/change.txt b/src/change.txt\nnew file mode 100644\n--- /dev/null\n+++ b/src/change.txt\n@@ -0,0 +1 @@\n+ordinary change\n'
   set_fix_outputs "$changes" "$patch"
   export STUB_EXIT=67 STUB_CONTENTS_404=1
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .state <<<"$output")" = patch-ready ]
   [ "$(jq -r .reason <<<"$output")" = 'workflow paths need a trusted publisher' ]
@@ -3229,7 +2853,7 @@ SH
   patch=$'diff --git a/.github/workflows/x.yml b/.github/workflows/x.yml\nnew file mode 100644\n--- /dev/null\n+++ b/.github/workflows/x.yml\n@@ -0,0 +1 @@\n+name: check\ndiff --git a/tests/test_guard.py b/tests/test_guard.py\ndeleted file mode 100644\n--- a/tests/test_guard.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-test\n'
   set_fix_outputs "$changes" "$patch"
   export STUB_CONTENTS_404=1
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .state <<<"$output")" = failed ]
   [ "$(jq -r .reason <<<"$output")" = 'guard: test deletion' ]
@@ -3247,7 +2871,7 @@ SH
     "$(fix_delete_json .github/workflows/check.yml)"; do
     set_fix_outputs "$json" "$patch"
     export STUB_CONTENTS_404=1
-    run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+    run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
     [ "$status" -eq 0 ]
     [ "$(jq -r .state <<<"$output")" = patch-ready ]
     [ "$(jq -r .reason <<<"$output")" = 'workflow paths need a trusted publisher' ]
@@ -3270,7 +2894,7 @@ SH
     "$(fix_add_json tests/test_fix.py '@pytest.mark.skip')" \
     "$(fix_add_json tests/test_fix.py 'pytest.mark.xfail')"; do
     set_fix_outputs "$json"
-    run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+    run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
     [ "$status" -eq 0 ]
     job=$(jq -r .job <<<"$output")
     state=running attempts=0
@@ -3289,7 +2913,7 @@ SH
   unset STUB_CONTENTS_404
   export STUB_BASE_TOO_LARGE=1
   set_fix_outputs "$(fix_add_json src/fix.txt 'change')"
-  run --separate-stderr dispatch fix zcode dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
+  run --separate-stderr dispatch fix qwen-code dryvist/nix-ai feature/ci-fix "$FIX_SHA" "$prompt"
   [ "$status" -eq 0 ]
   job=$(jq -r .job <<<"$output")
   state=running attempts=0
@@ -3308,18 +2932,17 @@ SH
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home="$BATS_TEST_TMPDIR/failed-tool-home" tools="$BATS_TEST_TMPDIR/failed-tool-tools"
   mkdir -p "$home" "$tools"
-  printf '%s\n' '{"zcode":{"env":[]}}' >"$home/.agent-profiles.json"
+  printf '%s\n' '{"qwen-code-qwencloud":{"env":[],"trackerAccess":false}}' >"$home/.agent-profiles.json"
   bash_stub "$tools/id" <<'SH'
 echo 1000
 SH
-  bash_stub "$tools/zcode-configure-key" <<'SH'
-exit 0
-SH
-  bash_stub "$tools/zcode" <<'SH'
+  bash_stub "$tools/qwen" <<'SH'
 exit 37
 SH
-  run env -i PATH="$tools:$PATH" HOME="$home" AGENT_SANDBOX=1 ZAI_API_KEY=zai-test-value ZAI_MODEL=test-model \
-    AGENT_TOOL=zcode AGENT_PROMPT='Review this change' bash -euo pipefail "$ENTRYPOINT"
+  run env -i PATH="$tools:$PATH" HOME="$home" AGENT_SANDBOX=1 \
+    AGENT_ROUTER_KEY=router-test-value AGENT_ROUTER_BASE_URL=http://router.example.test/v1 \
+    AGENT_MODEL=qwencloud-fast AGENT_TOOL=qwen-code-qwencloud \
+    AGENT_PROMPT='Review this change' bash -euo pipefail "$ENTRYPOINT"
   [ "$status" -eq 37 ]
   [[ $output == *"exited with status 37; refusing to publish"* ]]
 }
@@ -3416,105 +3039,11 @@ SH
   [[ $output == *'codex returned an empty final message; refusing to publish.'* ]]
 }
 
-@test "dispatch-ssh accepts a repo-less zcode terminal command" {
-  run_tty_command "tty zcode"
-  [ "$status" -eq 0 ]
-  [ -e "$STUB_DIR/forced-argv" ]
-  printf '%s\n' start --tty zcode >"$STUB_DIR/expected-argv"
-  cmp -s "$STUB_DIR/expected-argv" "$STUB_DIR/forced-argv"
-}
-
-@test "dispatch-ssh rejects repo-less other tools and extra terminal words" {
-  local command
-  for command in "tty opencode" "tty qwen-code" "tty zcode dryvist/nix-ai extra"; do
-    run_tty_command "$command"
-    [ "$status" -eq 64 ]
-    [ ! -e "$STUB_DIR/forced-argv" ]
-  done
-  [ ! -e "$AGENT_DISPATCH_STATE_DIR" ]
-  [ ! -s "$STUB_DIR/argv.log" ]
-}
-
-@test "repo-less zcode gets a read-only mirror workspace without GitHub or OpenBao write credentials" {
-  local dispatcher id env_data mount
-  dispatcher=$(make_dispatcher '{"zcode":{"env":[],"ttyLogin":true}}')
-  run --separate-stderr "$dispatcher" start --tty zcode
-  [ "$status" -eq 0 ]
-  id=$(jq -r .job <<<"$output")
-  [ "$(jq -r .repo <<<"$output")" = "" ]
-  [ "$(jq -r .tty <<<"$output")" = true ]
-  [ "$(grep -c 'github-agents/token' "$STUB_DIR/calls.log" || true)" -eq 0 ]
-  [ "$(grep -c 'sandbox-agent-' "$STUB_DIR/calls.log" || true)" -eq 0 ]
-
-  env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
-  [ "$env_data" = 'GIT_MIRROR_URL=https://mirror.test/public' ]
-  mount="$AGENT_DISPATCH_STATE_DIR/$id/runs/1/work:/home/agent/work:ro"
-  create_args 1
-  has_pair -v "$mount"
-  has_pair -e AGENT_PUBLIC_MIRROR=1
-  run ! grep -q 'AGENT_REPO=' "$STUB_DIR/create.1"
-  run ! grep -q 'AGENT_DISPATCHED_JOB=1' "$STUB_DIR/create.1"
-  run ! grep -q 'agent-job-' "$STUB_DIR/create.1"
-  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/work/README.md")" = \
-    'Public mirror repositories: ${GIT_MIRROR_URL}/<owner>/<repo>.' ]
-}
-
-@test "repo-less zcode entrypoint uses and documents only the public mirror URL" {
-  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
-  local home="$BATS_TEST_TMPDIR/mirror-home" bad_home="$BATS_TEST_TMPDIR/mirror-bad-home"
-  local tools="$BATS_TEST_TMPDIR/mirror-tools" readme
-  readme='Public mirror repositories: ${GIT_MIRROR_URL}/<owner>/<repo>.'
-  mkdir -p "$home/work" "$tools"
-  printf '%s\n' '{"zcode":{"env":[],"ttyLogin":true}}' >"$home/.agent-profiles.json"
-  printf '%s\n' "$readme" >"$home/work/README.md"
-  printf '%s\n' 'GIT_MIRROR_URL=https://mirror.test/public' >"$home/.agent-env"
-  chmod 0555 "$home/work"
-  chmod 0444 "$home/work/README.md"
-  bash_stub "$tools/id" <<'SH'
-echo 1000
-SH
-  bash_stub "$tools/zcode" <<'SH'
-test "$#" -eq 0
-test -z "${AGENT_REPO:-}"
-test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}"
-test -z "${SANDBOX_ROLE_ID:-}${SANDBOX_WRAPPED_SECRET_ID:-}"
-printf '%s\n' "$PWD" >"$STUB_DIR/no-repo-zcode-cwd"
-SH
-  run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=zcode AGENT_TTY=1 AGENT_PUBLIC_MIRROR=1 bash -euo pipefail "$ENTRYPOINT"
-  [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_DIR/no-repo-zcode-cwd")" = "$home/work" ]
-  [ "$(cat "$home/work/README.md")" = "$readme" ]
-  [ ! -e "$home/.agent-env" ]
-
-  mkdir -p "$home/mirror-check"
-  git -C "$home/mirror-check" init -q
-  git -C "$home/mirror-check" remote add origin https://github.com/dryvist/nix-ai
-  [ "$(HOME="$home" git -C "$home/mirror-check" remote get-url origin)" = \
-    https://mirror.test/public/dryvist/nix-ai ]
-  git -C "$home/mirror-check" remote set-url origin git@github.com:dryvist/nix-ai
-  [ "$(HOME="$home" git -C "$home/mirror-check" remote get-url origin)" = \
-    https://mirror.test/public/dryvist/nix-ai ]
-
-  mkdir -p "$bad_home"
-  printf '%s\n' '{"zcode":{"env":[],"ttyLogin":true}}' >"$bad_home/.agent-profiles.json"
-  rm -f "$STUB_DIR/no-repo-zcode-cwd"
-  run env -i PATH="$tools:$PATH" HOME="$bad_home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
-    AGENT_TOOL=zcode AGENT_TTY=1 AGENT_PUBLIC_MIRROR=1 GIT_MIRROR_URL=https://mirror.test/all \
-    bash -euo pipefail "$ENTRYPOINT"
-  [ "$status" -eq 64 ]
-  [[ $output == *"only accepts the public mirror tree"* ]]
-  [ ! -e "$STUB_DIR/no-repo-zcode-cwd" ]
-  [ ! -e "$bad_home/.gitconfig" ]
-  chmod 0755 "$home/work"
-  chmod 0644 "$home/work/README.md"
-}
-
 @test "every opencode run prints its own logs so a failed run names its cause" {
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   entrypoint="$ENTRYPOINT"
   runs=$(grep -c 'opencode run ' "$entrypoint")
-  [ "$runs" -ge 2 ]
+  [ "$runs" -ge 1 ]
   [ "$(grep -c 'opencode run --auto --print-logs --log-level warn' "$entrypoint")" -eq "$runs" ]
 }
 
@@ -3523,7 +3052,7 @@ SH
   printf '%s\n' 'diff --git a/x.txt b/x.txt' '--- a/x.txt' '+++ b/x.txt' '@@ -1 +1,2 @@' ' keep' '+added' \
     'diff --git a/new.txt b/new.txt' '--- /dev/null' '+++ b/new.txt' '@@ -0,0 +1 @@' '+fresh' >"$STUB_DIR/work.diff"
   export STUB_WORK_DIFF="$STUB_DIR/work.diff" STUB_EXIT=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   [ "$(jq -r .state <<<"$output")" = failed ]
   id=$(jq -r .job <<<"$output")
@@ -3539,13 +3068,13 @@ SH
 
 @test "no changes leaves no patch; an unreadable work tree is recorded as unknown" {
   local id
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   id=$(jq -r .job <<<"$output")
   [ "$(jq -c .changes <<<"$output")" = '{"files":0,"lines":0,"patch":""}' ]
   [ ! -e "$AGENT_DISPATCH_STATE_DIR/patches/$id-1.patch" ]
 
   export STUB_WORK_FAIL=1 STUB_EXIT=1
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   id=$(jq -r .job <<<"$output")
   [ "$(jq -c .changes <<<"$output")" = '{"unknown":true}' ]
   [ ! -e "$AGENT_DISPATCH_STATE_DIR/patches/$id-1.patch" ]
@@ -3555,13 +3084,13 @@ SH
   local id
   printf '%s\n' 'diff --git a/x.txt b/x.txt' '+0123456789012345678901234567890123456789' >"$STUB_DIR/work.diff"
   export STUB_WORK_DIFF="$STUB_DIR/work.diff" AGENT_PATCH_MAX_BYTES=40
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   id=$(jq -r .job <<<"$output")
   jq -e '.changes.over_cap == true and ((.changes.patch // "") == "")' <<<"$output"
   [ ! -e "$AGENT_DISPATCH_STATE_DIR/patches/$id-1.patch" ]
 
   unset AGENT_PATCH_MAX_BYTES
-  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   id=$(jq -r .job <<<"$output")
   [ -f "$AGENT_DISPATCH_STATE_DIR/patches/$id-1.patch" ]
   AGENT_DISPATCH_RETENTION=0 dispatch refresh >/dev/null
@@ -3569,4 +3098,75 @@ SH
   [ -f "$AGENT_DISPATCH_STATE_DIR/patches/$id-1.patch" ]
   AGENT_PATCH_RETENTION=0 dispatch refresh >/dev/null
   [ ! -e "$AGENT_DISPATCH_STATE_DIR/patches/$id-1.patch" ]
+}
+
+@test "Qwen Cloud receives a validated caller-selected model alias only" {
+  local dispatcher
+  dispatcher=$(make_dispatcher '{"qwen-code-qwencloud":{"env":[],"routerKeyField":"QWEN_CODE_ROUTER_KEY","batchCapable":true}}')
+  run --separate-stderr env AGENT_MODEL=qwencloud-max "$dispatcher" start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  create_args 1
+  has_pair -e AGENT_PROFILE=qwen-code-qwencloud
+  has_pair -e AGENT_MODEL=qwencloud-max
+
+  run --separate-stderr env AGENT_MODEL='not a model' "$dispatcher" start qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  create_args 2
+  if has_pair -e 'AGENT_MODEL=not a model'; then
+    echo 'invalid AGENT_MODEL reached the container' >&2
+    return 1
+  fi
+}
+
+@test "qwen-code remains a functional alias of the canonical Qwen Cloud profile" {
+  local dispatcher
+  dispatcher=$(make_dispatcher '{"qwen-code-qwencloud":{"env":[],"routerKeyField":"QWEN_CODE_ROUTER_KEY","batchCapable":true}}')
+  run --separate-stderr env AGENT_MODEL=qwencloud-balanced "$dispatcher" start qwen-code dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  create_args 1
+  has_pair -e AGENT_PROFILE=qwen-code-qwencloud
+  has_pair -e AGENT_MODEL=qwencloud-balanced
+}
+
+@test "opencode-qwen remains a functional alias of the canonical Qwen Cloud profile" {
+  local dispatcher
+  dispatcher=$(make_dispatcher '{"opencode-qwencloud":{"env":[],"routerKeyField":"OPENCODE_ROUTER_KEY","batchCapable":true}}')
+  run --separate-stderr env AGENT_MODEL=qwencloud-balanced "$dispatcher" start opencode-qwen dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  create_args 1
+  has_pair -e AGENT_PROFILE=opencode-qwencloud
+  has_pair -e AGENT_MODEL=qwencloud-balanced
+}
+
+@test "trusted-local is refused for a Qwen Cloud tool" {
+  local dispatcher
+  dispatcher=$(make_dispatcher '{"qwen-code-qwencloud":{"env":[],"routerKeyField":"QWEN_CODE_ROUTER_KEY","batchCapable":true}}')
+  run --separate-stderr "$dispatcher" start --profile trusted-local qwen-code-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 64 ]
+  [[ $stderr == *"trusted-local profile requires a -local tool"* ]]
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR" ]
+}
+
+@test "an untrusted Qwen Cloud tool refuses a private repository" {
+  local dispatcher
+  dispatcher=$(make_dispatcher '{"opencode-qwencloud":{"env":[],"routerKeyField":"OPENCODE_ROUTER_KEY","batchCapable":true}}')
+  export STUB_REPO_PRIVATE=1
+  run --separate-stderr "$dispatcher" start opencode-qwencloud dryvist/nix-ai "do the thing"
+  [ "$status" -eq 1 ]
+  [ "$(jq -r .reason <<<"$output")" = "private repository refused: exact host private-repository allowlist required: dryvist/nix-ai" ]
+  grep -q 'DELETE https://api.github.com/installation/token' "$STUB_DIR/calls.log"
+  ! grep -q '^docker create' "$STUB_DIR/argv.log"
+}
+
+@test "trusted-local qwen-code-local refuses private access without an exact host allowlist" {
+  local dispatcher
+  dispatcher=$(make_dispatcher '{"qwen-code-local":{"env":[],"routerKeyField":"QWEN_CODE_ROUTER_KEY","batchCapable":true}}')
+  export STUB_REPO_PRIVATE=1
+  run --separate-stderr "$dispatcher" start --profile trusted-local qwen-code-local dryvist/nix-ai "do the thing"
+  [ "$status" -eq 1 ]
+  [ "$(jq -r .reason <<<"$output")" = "private repository refused: exact host private-repository allowlist required: dryvist/nix-ai" ]
+  grep -q 'GET https://api.github.com/repos/dryvist/nix-ai' "$STUB_DIR/calls.log"
+  [ "$(grep -c 'GET https://api.github.com/repos/dryvist/nix-ai/properties/values' "$STUB_DIR/calls.log" || true)" -eq 0 ]
+  grep -q 'DELETE https://api.github.com/installation/token' "$STUB_DIR/calls.log"
+  ! grep -q '^docker create' "$STUB_DIR/argv.log"
 }
