@@ -34,11 +34,6 @@ env_template "OPENCODE_CONFIG_CONTENT" {
   error_on_missing_key  = true
 }
 
-env_template "ZCODE_MCP_CONFIG" {
-  source                = "/etc/openbao-agent/templates/zcode-mcp.ctmpl"
-  error_on_missing_key  = true
-}
-
 env_template "QWEN_MCP_CONFIG" {
   source                = "/etc/openbao-agent/templates/qwen-mcp.ctmpl"
   error_on_missing_key  = true

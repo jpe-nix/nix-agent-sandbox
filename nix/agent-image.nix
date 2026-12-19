@@ -145,10 +145,6 @@ let
       builtins.readFile ../templates/bao-agent/zammad-token.ctmpl;
     "etc/openbao-agent/templates/opencode-config.ctmpl" =
       builtins.readFile ../templates/bao-agent/opencode-config.ctmpl;
-    "etc/openbao-agent/templates/zcode-mcp.ctmpl" =
-      builtins.readFile ../templates/bao-agent/zcode-mcp.ctmpl;
-    "etc/openbao-agent/templates/zcode-mcp-public.ctmpl" =
-      builtins.readFile ../templates/bao-agent/zcode-mcp-public.ctmpl;
     "etc/openbao-agent/templates/qwen-mcp.ctmpl" =
       builtins.readFile ../templates/bao-agent/qwen-mcp.ctmpl;
     "etc/openbao-agent/templates/qwen-mcp-public.ctmpl" =
