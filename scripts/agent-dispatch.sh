@@ -1918,6 +1918,7 @@ cmd_start() {
     if ! printf '%s' "$prompt" >"$dir/runs/1/prompt" ||
       ! chmod 600 "$dir/runs/1/prompt"; then
       rm -f "$dir/runs/1/prompt"
+      launch_event "" end refused "could not secure original prompt" "$tool" "$model"
       refuse "could not secure original prompt"
     fi
   fi
