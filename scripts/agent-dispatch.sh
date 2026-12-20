@@ -2314,12 +2314,13 @@ cmd_check() {
 # refresh: settle runs whose waiter is gone, then prune finished jobs older
 # than AGENT_DISPATCH_RETENTION seconds (container, volume and state).
 cmd_refresh() {
-  local now dir id rdir cid status ended manager_pid i age start_recorded keep="${AGENT_DISPATCH_RETENTION:-86400}"
+  local now mtime dir id rdir cid status ended manager_pid i age start_recorded keep="${AGENT_DISPATCH_RETENTION:-86400}"
   local -a settled=() pruned=()
   now=$(date +%s)
   for dir in "$STATE_DIR"/patches/*.patch; do
-    [ -f "$dir" ] || continue
-    if [ $((now - $(stat -c %Y "$dir"))) -ge "${AGENT_PATCH_RETENTION:-1209600}" ]; then rm -f "$dir"; fi
+    # A concurrent prune can remove the file after the glob matched it.
+    mtime=$(stat -c %Y "$dir" 2>/dev/null) || continue
+    if [ $((now - mtime)) -ge "${AGENT_PATCH_RETENTION:-1209600}" ]; then rm -f "$dir"; fi
   done
   for dir in "$STATE_DIR"/j-*; do
     id=${dir##*/}
