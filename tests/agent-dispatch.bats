@@ -1216,6 +1216,58 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   grep -qx "docker kill cid0123" "$STUB_DIR/argv.log"
 }
 
+@test "a no_start marker after create prevents start and revokes launch credentials" {
+  local id watcher job_dir feeder_pid
+  mkfifo "$STUB_DIR/worktree-fingerprint"
+  export STUB_WORK_DIFF="$STUB_DIR/worktree-fingerprint"
+  (
+    start_feeder() {
+      (
+        while :; do printf '%s\n' 'fingerprint' >"$STUB_WORK_DIFF" || break; done
+      ) &
+      printf '%s\n' "$!" >"$STUB_DIR/work-diff-feeder.pid"
+    }
+
+    i=0
+    found=0
+    for ((i = 0; i < 500; i++)); do
+      if grep -q '^docker run ' "$STUB_DIR/argv.log"; then
+        found=1
+        break
+      fi
+      sleep 0.01
+    done
+    if [ "$found" -eq 0 ]; then
+      start_feeder
+      exit 1
+    fi
+    for job_dir in "$AGENT_DISPATCH_STATE_DIR"/j-*; do
+      [ -d "$job_dir/runs/1" ] || continue
+      : >"$job_dir/runs/1/no_start"
+      start_feeder
+      exit 0
+    done
+    start_feeder
+    exit 1
+  ) &
+  watcher=$!
+
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
+  feeder_pid=$(cat "$STUB_DIR/work-diff-feeder.pid")
+  kill "$feeder_pid" 2>/dev/null || true
+  rm -f "$STUB_WORK_DIFF"
+  wait "$watcher"
+  id=$(jq -r .job <<<"$output")
+  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state")" = no_start ]
+  [ "$(line_of 'docker create')" -lt "$(line_of 'docker run')" ]
+  run ! grep -q '^docker start' "$STUB_DIR/argv.log"
+  grep -qx 'docker kill cid0123' "$STUB_DIR/argv.log"
+  grep -qx 'docker rm -f cid0123' "$STUB_DIR/argv.log"
+  grep -q 'POST https://bao.test/v1/auth/token/revoke-self token=s.tok1' "$STUB_DIR/calls.log"
+  grep -q 'POST https://bao.test/v1/sys/wrapping/revoke token=sandbox-agent-wrapped-id-value' \
+    "$STUB_DIR/calls.log"
+}
+
 @test "the start watchdog ends a job with no start record after 60 seconds" {
   local id=j-0123456789abcdef rdir
   rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"

@@ -1364,7 +1364,7 @@ no_start_abort() {
   if [ ! -e "$rdir/no_start" ]; then
     started=$(cat "$rdir/started" 2>/dev/null || echo 0)
     now=$(date +%s)
-    [ $((now - started)) -ge "$DISPATCH_NO_START_SECONDS" ] || return 1
+    [ $((now - started)) -ge "$DISPATCH_NO_START_SECONDS" ] || return 0
     : >"$rdir/no_start"
   fi
   [ -d "$rdir/final" ] || finalize "$id" "$run" "$tok"
@@ -1377,12 +1377,15 @@ no_start_abort() {
     sleep 0.1
     tries=$((tries + 1))
   done
-  [ -z "$cid" ] || docker rm -f "$cid" >/dev/null 2>&1 || true
+  if [ -n "$cid" ]; then
+    docker kill "$cid" >/dev/null 2>&1 || true
+    docker rm -f "$cid" >/dev/null 2>&1 || true
+  fi
   [ -z "$wrapped" ] || bao_revoke_wrap "$wrapped" || true
   if [ -n "$tok" ] && [ "$JOB_MANAGER" -eq 0 ]; then bao_revoke "$tok"; fi
   if [ "$JOB_MANAGER" -eq 1 ]; then JOB_ENDED=1 JOB_TOKEN_TTL=0; fi
   job_json "$id"
-  return 0
+  return 1
 }
 
 # start_watch <id> <run>: settle a submission that has no start record after
@@ -1712,7 +1715,7 @@ run_job() {
   fi
   fi
 
-  if no_start_abort "$id" "$run" "$tok" "" "$sandbox_wrapped_secret_id"; then return 1; fi
+  if ! no_start_abort "$id" "$run" "$tok" "" "$sandbox_wrapped_secret_id"; then return 1; fi
   echo "$DISPATCH_BACKSTOP_SECONDS" >"$rdir/backstop_seconds"
   echo "$lease" >"$rdir/ttl"
   container_args "$id" "$run" "$tool" "$repo" "$cont" "$tty" "$mode"
@@ -1722,7 +1725,7 @@ run_job() {
     return 1
   }
   echo "$cid" >"$rdir/cid"
-  if no_start_abort "$id" "$run" "$tok" "$cid" "$sandbox_wrapped_secret_id"; then return 1; fi
+  if ! no_start_abort "$id" "$run" "$tok" "$cid" "$sandbox_wrapped_secret_id"; then return 1; fi
   deliver "$cid" "$prompt" "$mode" "$repo" "$tracker_access" || {
     if [ -n "$sandbox_wrapped_secret_id" ]; then bao_revoke_wrap "$sandbox_wrapped_secret_id"; fi
     abort "$id" "$run" "credential delivery failed" "$tok"
@@ -1735,7 +1738,7 @@ run_job() {
     abort "$id" "$run" "credential redaction handoff failed" "$tok"
     return 1
   fi
-  if no_start_abort "$id" "$run" "$tok" "$cid" "$sandbox_wrapped_secret_id"; then return 1; fi
+  if ! no_start_abort "$id" "$run" "$tok" "$cid" "$sandbox_wrapped_secret_id"; then return 1; fi
   worktree_snapshot=$(worktree_fingerprint "$id" 2>/dev/null || true)
   if [ -n "$worktree_snapshot" ]; then printf '%s\n' "$worktree_snapshot" >"$rdir/worktree-start"; fi
   # A cancel that arrived before the container started: settle it without starting.
@@ -1746,12 +1749,13 @@ run_job() {
     job_json "$id"
     return 1
   fi
+  if ! no_start_abort "$id" "$run" "$tok" "$cid" "$sandbox_wrapped_secret_id"; then return 1; fi
   docker start "$cid" >/dev/null || {
     if [ -n "$sandbox_wrapped_secret_id" ]; then bao_revoke_wrap "$sandbox_wrapped_secret_id"; fi
     abort "$id" "$run" "container start failed" "$tok"
     return 1
   }
-  if no_start_abort "$id" "$run" "$tok" "$cid" "$sandbox_wrapped_secret_id"; then return 1; fi
+  if ! no_start_abort "$id" "$run" "$tok" "$cid" "$sandbox_wrapped_secret_id"; then return 1; fi
   launch_event "$id" start started ""
   # A cancel that landed after the check above could not kill a container that had not started.
   if [ -e "$rdir/cancel" ]; then docker kill "$cid" >/dev/null 2>&1 || true; fi
