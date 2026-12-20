@@ -35,6 +35,12 @@ elif [[ $event == pull_request ]]; then
         add_target agent-cli
         add_target agent-cli-spool
         ;;
+      nix/hardening.nix)
+        # Imported by both agent-cli.nix and agent-dispatch.nix.
+        add_target agent-cli
+        add_target agent-cli-spool
+        add_target agent-dispatch
+        ;;
       nix/agent-dispatch.nix|scripts/agent-dispatch.sh|scripts/agent-dispatch-result.sh|scripts/dispatch-ssh.sh|scripts/entrypoint.sh|templates/bao-agent/*|tests/agent-dispatch.bats|tests/agent-bao-agent.bats|tests/fixtures/*|tests/stubs/*)
         add_target agent-dispatch
         ;;
