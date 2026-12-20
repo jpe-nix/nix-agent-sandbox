@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.35.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.34.0...v1.35.0) (2026-12-20)
+
+
+### Features
+
+* **dispatch:** supervise jobs by progress check-ins instead of a wall clock ([#301](https://github.com/jpe-nix/nix-agent-sandbox/issues/301)) ([995b0e0](https://github.com/jpe-nix/nix-agent-sandbox/commit/995b0e0dfc7f655a12853afe2974ddfa597fb845))
+
+
+### Bug Fixes
+
+* **sandbox:** give Cursor jobs OpenBao Agent configs for the Cursor roles ([#303](https://github.com/jpe-nix/nix-agent-sandbox/issues/303)) ([43c7da1](https://github.com/jpe-nix/nix-agent-sandbox/commit/43c7da17f7f3ff8b7cc8e53bda436069d14aaefa))
+
 ## [1.34.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.33.0...v1.34.0) (2026-12-19)
 
 
