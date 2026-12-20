@@ -79,6 +79,8 @@ requires a terminal job and includes `job`, `tool`, `repo`, `state`, `pr`, and
 `duration`. A `patch-ready` result appends its reason and complete leak-scanned
 unified diff; `status` and `result` exit successfully.
 `repos` returns the approved subset.
+Dispatcher results can end as `succeeded`, `patch-ready`, `no-change`,
+`failed`, `cancelled`, `timeout`, `stalled`, `no_start`, or `backstop`.
 The previous `ZCODE_JOB_*` environment variable names remain accepted, with
 the `UNTRUSTED_JOB_*` names taking precedence.
 `start --tool` selects `opencode-qwencloud` (default), `qwen-code-qwencloud`,
@@ -227,6 +229,12 @@ agent-dispatch check
   signs in by hand inside the session and gets no router key or provider key. A
   hang-up or detach kills the container and the run settles as cancelled. A
   terminal job has no `continue`.
+- **Supervision**: every five minutes, the dispatcher checks for new container
+  log bytes or changes in the job work tree and appends a check-in to the launch
+  event stream. Three empty check-ins end the run as `stalled`. A run with no
+  start record after 60 seconds ends as `no_start`. Progress allows a run to
+  continue until the four-hour `backstop`; `timeout` remains for token lease
+  expiry.
 - **Results**: dispatcher responses include the last 60 redacted container log
   lines, keeping the final tool error available when a run fails. Each finished
   run posts a fixed six-line result (job, tool, repo, state, PR URL, duration)
@@ -299,7 +307,8 @@ arguments or mounts.
 | `AGENT_PUBLISH_MAX_BYTES` | Encoded change/fix output cap (8 MiB default) |
 | `AGENT_IMAGE`, `AGENT_NETWORK`, `AGENT_PROXY_URL` | As for `agent` |
 | `AGENT_MEMORY`, `AGENT_CPUS` | As for `agent` |
-| `AGENT_PIDS_LIMIT`, `AGENT_TIMEOUT` | As for `agent` |
+| `AGENT_PIDS_LIMIT` | As for `agent` |
+| `AGENT_TIMEOUT` | Local `agent` runs only |
 | `AGENT_PACKAGE_INDEX_URL` | Optional Python package index; sets `UV_INDEX_URL`, `PIP_INDEX_URL`, and `PIP_TRUSTED_HOST` for HTTP |
 
 Profile fields read: external profile values requested by a tool, and fields
@@ -352,9 +361,11 @@ repositories. Set `t2` for local fixes only.
 
 - **Filesystem/process**: disposable container, non-root, `--rm`. On the
   docker runtime, runs are resource-capped (`--memory` / `--cpus` /
-  `--pids-limit`), hardened (`--security-opt no-new-privileges`,
-  `--cap-drop ALL`), and wall-clock-bounded (`AGENT_TIMEOUT`, default 3600s,
-  then killed). Defaults live in `nix/agent-cli.nix`; each is env-overridable.
+  `--pids-limit`) and hardened (`--security-opt no-new-privileges`,
+  `--cap-drop ALL`). Local `agent` runs use `AGENT_TIMEOUT` (default 3600s).
+  `agent-dispatch` checks progress every five minutes, ends three empty checks
+  as `stalled`, and uses a four-hour `backstop`. Resource defaults live in
+  `nix/hardening.nix`; the local timeout default lives in `nix/agent-cli.nix`.
 - **Secret egress**: before publishing, the entrypoint runs `gitleaks` on every
   new commit of the run, including commits the tool made itself, and stops
   (redacted output) on a finding. In fix mode the host publisher also runs

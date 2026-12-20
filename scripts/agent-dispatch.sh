@@ -43,6 +43,10 @@ JOB_MANAGER=0
 JOB_TOKEN_TTL=0
 JOB_ENDED=0
 JOB_REDACT_VALUES=()
+DISPATCH_CHECKIN_SECONDS=300
+DISPATCH_STALLED_CHECKS=3
+DISPATCH_NO_START_SECONDS=60
+DISPATCH_BACKSTOP_SECONDS=14400
 
 usage() {
   cat >&2 <<'EOF'
@@ -1179,6 +1183,35 @@ launch_event() {
   return 0
 }
 
+# launch_started <id>: return success when the job stream contains its start record.
+launch_started() {
+  local path="${AGENT_SPOOL_DIR:-/var/lib/agent-sandbox/spool}/$1/launch/events.jsonl"
+  [ -f "$path" ] && jq -se 'any(.[]; .phase == "start" and .outcome == "started")' "$path" >/dev/null
+}
+
+# launch_checkin <id> <elapsed> <progress> <evidence> <empty_checks>:
+# append a progress check to the job's launch event stream.
+launch_checkin() {
+  local id=$1 elapsed=$2 progress=$3 evidence=$4 empty_checks=$5
+  local dir="${AGENT_SPOOL_DIR:-/var/lib/agent-sandbox/spool}/$id/launch" tool repo model
+  tool=$(job_get "$id" .tool 2>/dev/null) || tool=none
+  repo=$(job_get "$id" .repo 2>/dev/null) || repo=""
+  model=$(job_get "$id" '.model // ""' 2>/dev/null) || model=""
+  valid_model_alias "$model" || model=""
+  if ! mkdir -p "$dir" || ! jq -cn \
+    --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg tool "$tool" --arg repo "$repo" \
+    --arg model "$model" --arg job "$id" --argjson elapsed_s "$elapsed" \
+    --argjson progress "$progress" --argjson evidence "$evidence" \
+    --argjson empty_checks "$empty_checks" \
+    '{event: "checkin", ts: $ts, source: "dispatcher", executor: $tool,
+      tier: $model, job_id: $job, phase: "checkin", outcome: (if $progress then "progress" else "idle" end),
+      reason: "", job: $job, tool: $tool, repo: $repo, elapsed_s: $elapsed_s,
+      progress: $progress, evidence: $evidence, empty_checks: $empty_checks}' >>"$dir/events.jsonl"; then
+    echo "agent-dispatch: launch check-in write failed" >&2
+  fi
+  return 0
+}
+
 # finalize <id> <run> [token] [classification] [event reason]: settle a run's
 # terminal state once, remove its container (the volume stays for `continue`),
 # and post the result. A fixed event reason keeps upstream failure text out of
@@ -1197,6 +1230,12 @@ finalize() {
     state=failed
   elif [ -e "$rdir/cancel" ]; then
     state=cancelled
+  elif [ -e "$rdir/no_start" ]; then
+    state=no_start
+  elif [ -e "$rdir/stalled" ]; then
+    state=stalled
+  elif [ -e "$rdir/backstop" ]; then
+    state=backstop
   elif [ -e "$rdir/timeout" ]; then
     state=timeout
   elif [ "$mode" = fix ] && [ "$code" = 67 ]; then
@@ -1259,6 +1298,24 @@ finalize() {
     succeeded|patch-ready|no-change) outcome=ok ;;
     cancelled) reason=cancelled ;;
     timeout) outcome=timeout ;;
+    no_start)
+      outcome=no_start
+      reason="no start record within 60 seconds"
+      event_reason=${event_reason:-$reason}
+      echo "$reason" >"$rdir/reason"
+      ;;
+    stalled)
+      outcome=stalled
+      reason="no progress after three empty check-ins"
+      event_reason=${event_reason:-$reason}
+      echo "$reason" >"$rdir/reason"
+      ;;
+    backstop)
+      outcome=backstop
+      reason="four-hour backstop reached"
+      event_reason=${event_reason:-$reason}
+      echo "$reason" >"$rdir/reason"
+      ;;
     failed)
       if [ "$classification" = refused ]; then
         outcome=refused
@@ -1297,6 +1354,54 @@ abort() {
   finalize "$1" "$2" "${4:-}" "${5:-}"
   if [ -n "${4:-}" ] && [ "$JOB_MANAGER" -eq 0 ]; then bao_revoke "$4"; fi
   job_json "$1"
+}
+
+# no_start_abort <id> <run> <token> <container> <wrapped-secret-id>:
+# stop launch work after its start deadline expires or refresh settles it.
+no_start_abort() {
+  local id=$1 run=$2 tok=${3:-} cid=${4:-} wrapped=${5:-}
+  local rdir="$STATE_DIR/$1/runs/$2" tries=0 state started now
+  if [ ! -e "$rdir/no_start" ]; then
+    started=$(cat "$rdir/started" 2>/dev/null || echo 0)
+    now=$(date +%s)
+    [ $((now - started)) -ge "$DISPATCH_NO_START_SECONDS" ] || return 1
+    : >"$rdir/no_start"
+  fi
+  [ -d "$rdir/final" ] || finalize "$id" "$run" "$tok"
+  while [ "$tries" -lt 50 ]; do
+    state=$(cat "$rdir/state" 2>/dev/null || true)
+    case "$state" in
+      no_start | failed | cancelled | timeout | stalled | backstop | succeeded | patch-ready | no-change) break ;;
+    esac
+    [ -d "$rdir/final" ] || break
+    sleep 0.1
+    tries=$((tries + 1))
+  done
+  [ -z "$cid" ] || docker rm -f "$cid" >/dev/null 2>&1 || true
+  [ -z "$wrapped" ] || bao_revoke_wrap "$wrapped" || true
+  if [ -n "$tok" ] && [ "$JOB_MANAGER" -eq 0 ]; then bao_revoke "$tok"; fi
+  if [ "$JOB_MANAGER" -eq 1 ]; then JOB_ENDED=1 JOB_TOKEN_TTL=0; fi
+  job_json "$id"
+  return 0
+}
+
+# start_watch <id> <run>: settle a submission that has no start record after
+# its one-minute launch window.
+start_watch() {
+  local id=$1 run=$2 rdir="$STATE_DIR/$1/runs/$2" started deadline now
+  started=$(cat "$rdir/started" 2>/dev/null) || return 1
+  [[ $started =~ ^[0-9]+$ ]] || return 1
+  deadline=$((started + DISPATCH_NO_START_SECONDS))
+  while [ ! -d "$rdir/final" ]; do
+    launch_started "$id" && return 0
+    now=$(date +%s)
+    if [ "$now" -ge "$deadline" ]; then
+      : >"$rdir/no_start"
+      finalize "$id" "$run"
+      return 0
+    fi
+    sleep 1
+  done
 }
 
 abort_login() {
@@ -1431,8 +1536,8 @@ deliver() {
 # the run to a detached waiter. Prints the job JSON; fails closed.
 run_job() {
   local id=$1 run=$2 prompt=$3 rdir="$STATE_DIR/$1/runs/$2"
-  local tool repo profile mode tty tty_login trusted_local=0 cont=0 login tok lease bucket cursor_external_bucket="" mint gh="" budget cid name request tracker_access
-  local router_key_field="" sandbox_role_id="" sandbox_wrapped_secret_id="" sandbox_role="" role_response wrapped_response reason value
+  local tool repo profile mode tty tty_login trusted_local=0 cont=0 login tok lease bucket cursor_external_bucket="" mint gh="" cid name request tracker_access
+  local router_key_field="" sandbox_role_id="" sandbox_wrapped_secret_id="" sandbox_role="" role_response wrapped_response reason value worktree_snapshot
   local -a names args
   JOB_REDACT_VALUES=()
   tool=$(job_get "$id" .tool)
@@ -1468,6 +1573,11 @@ run_job() {
   if [ "$run" != 1 ]; then cont=1; fi
   date +%s >"$rdir/started"
   echo starting >"$rdir/state"
+  if ! setsid -f "$0" __start_watch "$id" "$run" </dev/null \
+    >>"$STATE_DIR/$id/dispatch.log" 2>&1; then
+    abort "$id" "$run" "start monitor start failed"
+    return 1
+  fi
 
   if [ "$run" = 1 ]; then
     if ! service_login; then
@@ -1602,8 +1712,8 @@ run_job() {
   fi
   fi
 
-  budget="${AGENT_TIMEOUT:-$AGENT_TIMEOUT_DEFAULT}"
-  echo "$budget" >"$rdir/budget"
+  if no_start_abort "$id" "$run" "$tok" "" "$sandbox_wrapped_secret_id"; then return 1; fi
+  echo "$DISPATCH_BACKSTOP_SECONDS" >"$rdir/backstop_seconds"
   echo "$lease" >"$rdir/ttl"
   container_args "$id" "$run" "$tool" "$repo" "$cont" "$tty" "$mode"
   cid=$(docker create "${args[@]}") || {
@@ -1612,6 +1722,7 @@ run_job() {
     return 1
   }
   echo "$cid" >"$rdir/cid"
+  if no_start_abort "$id" "$run" "$tok" "$cid" "$sandbox_wrapped_secret_id"; then return 1; fi
   deliver "$cid" "$prompt" "$mode" "$repo" "$tracker_access" || {
     if [ -n "$sandbox_wrapped_secret_id" ]; then bao_revoke_wrap "$sandbox_wrapped_secret_id"; fi
     abort "$id" "$run" "credential delivery failed" "$tok"
@@ -1624,6 +1735,9 @@ run_job() {
     abort "$id" "$run" "credential redaction handoff failed" "$tok"
     return 1
   fi
+  if no_start_abort "$id" "$run" "$tok" "$cid" "$sandbox_wrapped_secret_id"; then return 1; fi
+  worktree_snapshot=$(worktree_fingerprint "$id" 2>/dev/null || true)
+  if [ -n "$worktree_snapshot" ]; then printf '%s\n' "$worktree_snapshot" >"$rdir/worktree-start"; fi
   # A cancel that arrived before the container started: settle it without starting.
   if [ -e "$rdir/cancel" ]; then
     if [ -n "$sandbox_wrapped_secret_id" ]; then bao_revoke_wrap "$sandbox_wrapped_secret_id"; fi
@@ -1637,6 +1751,7 @@ run_job() {
     abort "$id" "$run" "container start failed" "$tok"
     return 1
   }
+  if no_start_abort "$id" "$run" "$tok" "$cid" "$sandbox_wrapped_secret_id"; then return 1; fi
   launch_event "$id" start started ""
   # A cancel that landed after the check above could not kill a container that had not started.
   if [ -e "$rdir/cancel" ]; then docker kill "$cid" >/dev/null 2>&1 || true; fi
@@ -1663,31 +1778,128 @@ run_job() {
   job_json "$id"
 }
 
-# wait_run <id> <run> <token>: wait for one container and renew the in-memory
-# job token while it runs.
+# worktree_fingerprint <id>: hash repository commits and file contents in the
+# job volume without running any work-tree files.
+worktree_fingerprint() {
+  local id=$1 output
+  output=$(docker run --rm --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges -e GIT_OPTIONAL_LOCKS=0 \
+    -v "agent-job-$id:/w:ro" --entrypoint sh "$IMAGE" -c '
+      cd /w || exit 1
+      g() { git -c safe.directory=/w -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+      commit=$(g rev-parse --verify -q HEAD) || exit 1
+      metadata=$(find . -path ./.git -prune -o -type f -printf "%p %m %s %T@\n") || exit 1
+      files=$(find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 -r sha256sum) || exit 1
+      links=$(find . -path ./.git -prune -o -type l -printf "%p -> %l\n") || exit 1
+      printf "%s\n%s\n%s\n%s\n" "$commit" "$metadata" "$files" "$links" | sha256sum
+    ' 2>/dev/null) || return 1
+  output=${output%% *}
+  [[ $output =~ ^[[:xdigit:]]{64}$ ]] || return 1
+  printf '%s' "$output"
+}
+
+# wait_run <id> <run> <token>: check progress every five minutes, renew the
+# in-memory job token while it runs, and enforce the four-hour backstop.
 wait_run() {
   local id=$1 run=$2 tok=$3 rdir="$STATE_DIR/$1/runs/$2" cid code rc ttl step
-  local now end deadline expiry slice renewed lease job_end=0
+  local now end deadline expiry slice renewed lease job_end=0 checkin_at last_checkin renew_at start_deadline has_start=0
+  local log_bytes current_worktree worktree_snapshot elapsed empty_checks=0 progress evidence
   JOB_ENDED=0
   cid=$(cat "$rdir/cid")
   ttl=$(cat "$rdir/ttl")
   now=$(date +%s)
-  deadline=$((now + $(cat "$rdir/budget")))
+  deadline=$((now + $(cat "$rdir/backstop_seconds")))
   expiry=$deadline
   if [ "$ttl" -gt 0 ]; then expiry=$((now + ttl)); fi
   step=$((ttl / 2))
   if [ "$step" -lt 1 ]; then step=1; fi
+  checkin_at=$((now + DISPATCH_CHECKIN_SECONDS))
+  last_checkin=$(cat "$rdir/started")
+  renew_at=$((now + step))
+  start_deadline=$(($(cat "$rdir/started") + DISPATCH_NO_START_SECONDS))
+  if launch_started "$id"; then has_start=1; fi
+  worktree_snapshot=$(cat "$rdir/worktree-start" 2>/dev/null || true)
+  [ -n "$worktree_snapshot" ] || worktree_snapshot=$(worktree_fingerprint "$id" 2>/dev/null || true)
   while :; do
     now=$(date +%s)
-    end=$((deadline < expiry ? deadline : expiry))
-    if [ "$now" -ge "$end" ]; then
+    if [ "$now" -ge "$deadline" ]; then
+      : >"$rdir/backstop"
+      job_end=1
+      docker kill "$cid" >/dev/null 2>&1 || true
+      break
+    fi
+    if [ "$has_start" -eq 0 ] && [ "$now" -ge "$start_deadline" ]; then
+      : >"$rdir/no_start"
+      job_end=1
+      docker kill "$cid" >/dev/null 2>&1 || true
+      break
+    fi
+    if [ "$now" -ge "$expiry" ]; then
       : >"$rdir/timeout"
       job_end=1
       docker kill "$cid" >/dev/null 2>&1 || true
       break
     fi
+    if [ "$ttl" -gt 0 ] && [ "$now" -ge "$renew_at" ]; then
+      renewed=$(bao_req POST auth/token/renew-self "$tok" '{}') || renewed=""
+      lease=$(jq -r '.auth.lease_duration // 0' <<<"$renewed" 2>/dev/null) || lease=0
+      if [ "${lease:-0}" -le 0 ]; then
+        echo "service token renewal failed" >"$rdir/reason"
+        job_end=1
+        docker kill "$cid" >/dev/null 2>&1 || true
+        break
+      fi
+      ttl=$lease
+      JOB_TOKEN_TTL=$lease
+      step=$((ttl / 2))
+      if [ "$step" -lt 1 ]; then step=1; fi
+      now=$(date +%s)
+      expiry=$((now + ttl))
+      renew_at=$((now + step))
+    fi
+    end=$((deadline < expiry ? deadline : expiry))
+    if [ "$now" -ge "$checkin_at" ]; then
+      progress=false
+      evidence='[]'
+      log_bytes=$(docker logs --since "$last_checkin" "$cid" 2>/dev/null | wc -c | tr -d '[:space:]') || log_bytes=0
+      if [[ $log_bytes =~ ^[0-9]+$ ]] && [ "$log_bytes" -gt 0 ]; then
+        progress=true
+        evidence='["container_logs"]'
+      fi
+      current_worktree=$(worktree_fingerprint "$id" 2>/dev/null || true)
+      if [ -n "$current_worktree" ] && [ -n "$worktree_snapshot" ] && \
+        [ "$current_worktree" != "$worktree_snapshot" ]; then
+        progress=true
+        if [ "$evidence" = '[]' ]; then
+          evidence='["worktree_changes"]'
+        else
+          evidence='["container_logs","worktree_changes"]'
+        fi
+      fi
+      if [ "$progress" = true ]; then
+        empty_checks=0
+      else
+        empty_checks=$((empty_checks + 1))
+      fi
+      elapsed=$((now - $(cat "$rdir/started")))
+      launch_checkin "$id" "$elapsed" "$progress" "$evidence" "$empty_checks"
+      last_checkin=$now
+      checkin_at=$((now + DISPATCH_CHECKIN_SECONDS))
+      if [ -n "$current_worktree" ]; then worktree_snapshot=$current_worktree; fi
+      if [ "$empty_checks" -ge "$DISPATCH_STALLED_CHECKS" ]; then
+        : >"$rdir/stalled"
+        job_end=1
+        docker kill "$cid" >/dev/null 2>&1 || true
+        break
+      fi
+    fi
     slice=$((end - now))
     if [ "$ttl" -gt 0 ] && [ "$slice" -gt "$step" ]; then slice=$step; fi
+    if [ "$slice" -gt $((checkin_at - now)) ]; then slice=$((checkin_at - now)); fi
+    if [ "$ttl" -gt 0 ] && [ "$slice" -gt $((renew_at - now)) ]; then slice=$((renew_at - now)); fi
+    if [ "$has_start" -eq 0 ] && [ "$slice" -gt $((start_deadline - now)) ]; then
+      slice=$((start_deadline - now))
+    fi
     rc=0
     code=$(timeout "$slice" docker wait "$cid") || rc=$?
     if [ "$rc" -eq 0 ]; then
@@ -1696,20 +1908,6 @@ wait_run() {
     fi
     # Anything but a slice running out is a docker error: finalize fails it.
     [ "$rc" -eq 124 ] || break
-    # Renew only a renewable token with time left before this run's end.
-    if [ "$ttl" -le 0 ] || [ "$(date +%s)" -ge "$end" ]; then continue; fi
-    renewed=$(bao_req POST auth/token/renew-self "$tok" '{}') || renewed=""
-    lease=$(jq -r '.auth.lease_duration // 0' <<<"$renewed" 2>/dev/null) || lease=0
-    if [ "${lease:-0}" -le 0 ]; then
-      echo "service token renewal failed" >"$rdir/reason"
-      job_end=1
-      docker kill "$cid" >/dev/null 2>&1 || true
-      break
-    fi
-    # At the max TTL the renewal comes back short; the run then ends with
-    # the token.
-    expiry=$(($(date +%s) + lease))
-    JOB_TOKEN_TTL=$lease
   done
   finalize "$id" "$run" "$tok"
   now=$(date +%s)
@@ -2038,7 +2236,7 @@ cmd_continue() {
   }
   # The state file, written last by finalize, is what marks a run settled.
   case "$(cat "$dir/runs/$last/state" 2>/dev/null || true)" in
-    succeeded | patch-ready | failed | cancelled | timeout) ;;
+    succeeded | patch-ready | no-change | failed | cancelled | timeout | stalled | no_start | backstop) ;;
     *)
       job_json "$id"
       echo "agent-dispatch: job is still running" >&2
@@ -2083,7 +2281,7 @@ cmd_cancel() {
   state=$(cat "$rdir/state" 2>/dev/null || true)
   # The state file, written last by finalize, is what marks a run settled; a run mid-finalize still takes a cancel.
   case "$state" in
-    succeeded | patch-ready | failed | cancelled | timeout)
+    succeeded | patch-ready | no-change | failed | cancelled | timeout | stalled | no_start | backstop)
       job_json "$id"
       echo "agent-dispatch: job is not running" >&2
       exit 1
@@ -2116,7 +2314,7 @@ cmd_check() {
 # refresh: settle runs whose waiter is gone, then prune finished jobs older
 # than AGENT_DISPATCH_RETENTION seconds (container, volume and state).
 cmd_refresh() {
-  local now dir id rdir cid status ended manager_pid i keep="${AGENT_DISPATCH_RETENTION:-86400}"
+  local now dir id rdir cid status ended manager_pid i age start_recorded keep="${AGENT_DISPATCH_RETENTION:-86400}"
   local -a settled=() pruned=()
   now=$(date +%s)
   for dir in "$STATE_DIR"/patches/*.patch; do
@@ -2129,17 +2327,21 @@ cmd_refresh() {
     rdir="$dir/runs/$(latest_run "$id")"
     if [ ! -d "$rdir/final" ]; then
       cid=$(cat "$rdir/cid" 2>/dev/null || true)
-      if [ -z "$cid" ]; then
-        # A launch that never created a container and is long past due.
-        [ $((now - $(cat "$rdir/started" 2>/dev/null || echo "$now"))) -ge 600 ] || continue
+      age=$((now - $(cat "$rdir/started" 2>/dev/null || echo "$now")))
+      start_recorded=0
+      launch_started "$id" && start_recorded=1
+      if [ "$start_recorded" -eq 0 ] && [ "$age" -ge "$DISPATCH_NO_START_SECONDS" ]; then
+        # A submitted job without a start record expires after one minute.
+        : >"$rdir/no_start"
+      elif [ -z "$cid" ]; then
+        [ "$age" -ge 600 ] || continue
         echo "launch interrupted" >"$rdir/reason"
       else
         status=$(docker inspect -f '{{.State.Status}}' "$cid" 2>/dev/null || echo gone)
         case "$status" in
           running | restarting | paused) continue ;;
           created)
-            # Created but never started: settle on the same cutoff as a launch without a container.
-            [ $((now - $(cat "$rdir/started" 2>/dev/null || echo "$now"))) -ge 600 ] || continue
+            [ "$age" -ge 600 ] || continue
             echo "launch interrupted" >"$rdir/reason"
             ;;
           *) docker inspect -f '{{.State.ExitCode}}' "$cid" >"$rdir/exit" 2>/dev/null || rm -f "$rdir/exit" ;;
@@ -2199,6 +2401,11 @@ case "$cmd" in
     # Internal: the detached job manager run_job starts. Not reachable over SSH.
     if [ $# -ne 2 ] || ! valid_job "$1" || [[ ! $2 =~ ^[0-9]+$ ]]; then usage; fi
     job_loop "$1" "$2"
+    ;;
+  __start_watch)
+    # Internal: watch a submission for its start record. Not reachable over SSH.
+    if [ $# -ne 2 ] || ! valid_job "$1" || [[ ! $2 =~ ^[0-9]+$ ]]; then usage; fi
+    start_watch "$1" "$2"
     ;;
   *) usage ;;
 esac

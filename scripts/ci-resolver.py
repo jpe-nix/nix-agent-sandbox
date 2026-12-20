@@ -735,7 +735,7 @@ class Resolver:
             review = "Fix job %s needs trusted publisher review; retrieve its leak-scanned diff with `untrusted-job result %s`." % (job_id, job_id)
             self.escalate(group, check, meta, review, classification)
             return
-        if state in ("succeeded", "success", "completed", "failed", "failure", "timeout", "timed_out", "no-change", "cancelled"):
+        if state in ("succeeded", "success", "completed", "failed", "failure", "timeout", "timed_out", "no-change", "cancelled", "stalled", "no_start", "backstop"):
             if meta.get("tier") not in ("t1", "t2", "t3"):
                 self.complete_neutral(group, check, reason, meta)
                 return

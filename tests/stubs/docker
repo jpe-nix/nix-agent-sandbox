@@ -73,6 +73,15 @@ case "$1" in
     # The container exits on wait call number STUB_WAIT_CALLS (default 1);
     # earlier calls block until the dispatcher's slice timeout kills them.
     wait_n=$(next wait)
+    if [ "${STUB_FAKE_CLOCK:-}" = 1 ] && [ "$wait_n" -lt "${STUB_WAIT_CALLS:-1}" ]; then
+      clock=$(cat "$STUB_DIR/clock")
+      clock=$((clock + STUB_TIME_STEP))
+      printf '%s\n' "$clock" >"$STUB_DIR/clock"
+      if [ "${STUB_LOG_EVERY_WAIT:-}" = 1 ]; then
+        printf 'progress %s\n' "$wait_n" >>"$STUB_DOCKER_LOG_FILE"
+      fi
+      exit 124
+    fi
     if [ "$wait_n" -lt "${STUB_WAIT_CALLS:-1}" ]; then exec sleep 60; fi
     if [ -n "${STUB_EXIT_SEQUENCE:-}" ]; then
       IFS=, read -r -a exit_codes <<<"$STUB_EXIT_SEQUENCE"
@@ -82,8 +91,11 @@ case "$1" in
     fi
     ;;
   logs)
-    [ "$2" = --tail ] || exit 125
-    tail -n "$3" "${STUB_DOCKER_LOG_FILE:-/dev/null}"
+    case "$2" in
+      --tail) tail -n "$3" "${STUB_DOCKER_LOG_FILE:-/dev/null}" ;;
+      --since) cat "${STUB_DOCKER_LOG_FILE:-/dev/null}" ;;
+      *) exit 125 ;;
+    esac
     # docker logs replays the container stderr stream on its own stderr.
     if [ -n "${STUB_DOCKER_STDERR_FILE:-}" ]; then tail -n "$3" "$STUB_DOCKER_STDERR_FILE" >&2; fi
     ;;
