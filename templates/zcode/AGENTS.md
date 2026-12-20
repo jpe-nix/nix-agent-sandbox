@@ -24,7 +24,7 @@ produce verifiable engineering changes and report evidence.
   `/v1/secret/data/apps/sandbox-agent` for tracker tokens and `/v1/secret/data/apps/sandbox-agent-router` for the
   `sandbox_agent_router_llm_router_key` field. The entrypoint unsets those identity inputs before the tool starts; do not
   repeat the exchange or print response bodies.
-- Use only credentials supplied for the current task. Never query any other OpenBao path or read `secrets-external`.
+- Use only credentials supplied for the current task. Never query OpenBao directly.
 - Never print, log, commit, or persist credentials. Do not put credential values in arguments, prompts, test output, or documentation.
 
 ## Tickets and communication

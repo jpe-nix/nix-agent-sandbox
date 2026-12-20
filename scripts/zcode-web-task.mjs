@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { realpath, mkdir, readFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { getZaiModel } from "./zcode-model.mjs";
 
 function fail(message) {
   console.error(`zcode-web-task: ${message}`);
@@ -29,7 +28,7 @@ for (const line of content.split(/\r?\n/)) {
   const name = line.slice(0, separator);
   const value = line.slice(separator + 1);
   if (
-    !["AGENT_WEB_TOKEN", "ZAI_SUBSCRIPTION_KEY", "ZAI_MODEL"].includes(name) ||
+    !["AGENT_WEB_TOKEN", "ZAI_SUBSCRIPTION_KEY"].includes(name) ||
     values.has(name) ||
     !value
   ) {
@@ -38,15 +37,6 @@ for (const line of content.split(/\r?\n/)) {
   values.set(name, value);
 }
 token ||= values.get("AGENT_WEB_TOKEN");
-if (!process.env.ZAI_MODEL && values.has("ZAI_MODEL")) {
-  process.env.ZAI_MODEL = values.get("ZAI_MODEL");
-}
-let modelId;
-try {
-  modelId = getZaiModel();
-} catch (error) {
-  fail(error.message);
-}
 if (!token || !clientPath) fail("the authenticated ZCode Web service is unavailable");
 
 const base = await realpath(resolve(process.env.HOME || "/home/agent", "work"));
@@ -77,27 +67,10 @@ try {
     { onOpenSocket: (value) => (socket = value) },
   );
   taskService = api.zcodeTaskService;
-  const view = await api.modelSelectionService.getView();
-  const provider = view.providers.find(
-    (item) => item.templateId === "zai-api" && item.providerName === "nix-agent-sandbox",
-  );
-  const model = provider?.models.find((item) => item.modelId === modelId);
-  const reasoning = model?.config?.optionSpecs?.reasoningLevel?.values;
-  if (!provider || !model || !Array.isArray(reasoning) || reasoning.length === 0) {
-    fail("the native Z.ai model is not configured");
-  }
-  const modelSelection = {
-    providerId: provider.providerId,
-    modelId: model.modelId,
-    options: { reasoningLevel: reasoning.at(-1) },
-  };
-
-  console.log(`model=${modelId}`);
   if (operation === "start") {
     const created = await taskService.createTask({
       workspacePath,
       mode: "yolo",
-      modelSelection,
       v4Create: true,
     });
     activeTask = created.taskId;
@@ -149,7 +122,6 @@ try {
     traceId: inputId,
     content: prompt,
     clientMode: "web-remote-replayable",
-    modelSelection,
   });
   await terminalAndReady;
   for (const subscription of subscriptions) {

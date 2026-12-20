@@ -1,18 +1,10 @@
 import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { getZaiModel } from "./zcode-model.mjs";
 
 const token = process.env.ZCODE_SERVER_AUTH_TOKEN;
 const apiKey = process.env.ZAI_SUBSCRIPTION_KEY;
 const port = process.env.PORT || "8080";
 const clientPath = process.env.ZCODE_WEB_CLIENT;
-let modelId;
-try {
-  modelId = getZaiModel();
-} catch (error) {
-  console.error(`zcode-web-supervisor: ${error.message}`);
-  process.exit(65);
-}
 const server = spawn("zcode-web", [], { stdio: "inherit", env: process.env });
 const serverExit = new Promise((resolve) => server.once("exit", resolve));
 let stopping = false;
@@ -78,7 +70,7 @@ try {
     const configured = modelView.providers.find(
       (item) => item.templateId === "zai-api" && item.providerName === "nix-agent-sandbox",
     );
-    if (!configured?.models.some((model) => model.modelId === modelId)) throw new Error();
+    if (!Array.isArray(configured?.models) || configured.models.length === 0) throw new Error();
   } finally {
     socket?.close();
   }

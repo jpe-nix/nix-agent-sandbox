@@ -1,5 +1,5 @@
 {{- if ne (env "AGENT_TTY") "1" -}}
-{{- with secret "secrets-external/data/ai/saas/zai" -}}
+{{- with secret "ext-ai/data/zai/main/rw" -}}
 {{- .Data.data.ZAI_API_KEY -}}
 {{- end -}}
 {{- end -}}
