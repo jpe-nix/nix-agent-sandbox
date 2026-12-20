@@ -171,8 +171,8 @@ agent-dispatch check
   router keys: `opencode` uses `sandbox_agent_router_llm_router_key` with the
   first `go-*` model id available to its key, and `opencode-local` uses
   `sandbox_agent_local_router_llm_router_key` with router group `medium`.
-  `zcode` takes `ZAI_MODEL` only from OpenBao
-  `secrets-external/ai/saas/zai` and exits 65 when it is empty.
+  `zcode` reads `ZAI_API_KEY` from OpenBao
+  `ext-ai/data/zai/main/rw`; ZCode selects its own model.
   `qwen-code-local` uses the local router group. The Qwen Cloud tools use the
   router key and `AGENT_MODEL`; its accepted aliases are `qwencloud-fast`
   (the default), `qwencloud-balanced`, and `qwencloud-max`. `cursor-agent` batch runs use `CURSOR_API_KEY`, `--print`,
@@ -183,8 +183,8 @@ agent-dispatch check
   against the router's `medium` capability with the same key; the router picks the model
   per request and it has no terminal session.
   Each tool runs under its own OpenBao AppRole, and `fix` runs use the read
-  role. `zcode` reads its Z.ai key inside the container from
-  `secrets-external/data/ai/saas/zai`; the dispatcher never delivers it.
+  role. Batch `zcode` reads its Z.ai key inside the container from
+  `ext-ai/data/zai/main/rw#ZAI_API_KEY`; the dispatcher does not deliver it.
   `opencode-qwen` uses the validated Qwen Cloud model alias. Qwen Cloud tools
   are accepted only for public repositories. Local tools
   accept `--profile trusted-local`, but private repositories remain refused
@@ -274,11 +274,12 @@ The image also runs the upstream ZCode Web/Server and includes
 terminal event. Its `start <workspace-name>` and `resume <task-id>
 <workspace-name>` commands use the same persistent workspace and task store as
 the Web UI. The service environment file (by default
-`/run/agent-service.env`) contains `ZAI_SUBSCRIPTION_KEY`, `ZAI_MODEL`, and
-`AGENT_WEB_TOKEN`; the supervisor and task client read the model from this
-shared file. The entrypoint loads it for the supervisor, and the task client
-loads it directly. A controller's own cancellation or timeout state takes
-precedence over a native task's terminal outcome.
+`/run/agent-service.env`) contains `ZAI_SUBSCRIPTION_KEY` and
+`AGENT_WEB_TOKEN`. The supervisor configures the native Z.ai provider from the
+subscription key, and ZCode uses its saved model selection for each task. The
+entrypoint loads the credentials for the supervisor, and the task client leaves
+model selection to ZCode. A controller's own cancellation or timeout state
+takes precedence over a native task's terminal outcome.
 
 `dispatch-ssh` is the forced command for an `authorized_keys` entry. It
 reads `SSH_ORIGINAL_COMMAND` and accepts only the seven verbs. `tty <tool>` is

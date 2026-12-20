@@ -36,7 +36,7 @@ IMAGE="${AGENT_IMAGE:-ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest}"
 STATE_DIR="${AGENT_DISPATCH_STATE_DIR:-/var/lib/agent-dispatch}"
 APPROLE_DIR="${AGENT_DISPATCH_APPROLE_DIR:-/etc/agent-dispatch/approle}"
 BUCKET=secret/data/apps/open-llm
-ZAI_BUCKET=secrets-external/data/ai/saas/zai
+ZAI_BUCKET=ext-ai/data/zai/main/rw
 CURSOR_BUCKET=secrets-external/data/ai/saas/cursor
 GITHUB_API=https://api.github.com
 MAX_TEXT=16384
@@ -312,8 +312,8 @@ field() {
   jq -r --arg k "$1" '.data.data[$k] // empty' <<<"$bucket"
 }
 
-external_field() {
-  jq -r --arg k "$1" '.data.data[$k] // empty' <<<"$external_bucket"
+zai_field() {
+  jq -r --arg k "$1" '.data.data[$k] // empty' <<<"$zai_bucket"
 }
 
 cursor_external_field() {
@@ -322,8 +322,7 @@ cursor_external_field() {
 
 credential_value() {
   case "$1" in
-    ZAI_SUBSCRIPTION_KEY) external_field ZAI_API_KEY ;;
-    ZAI_MODEL) external_field ZAI_MODEL ;;
+    ZAI_SUBSCRIPTION_KEY) zai_field ZAI_API_KEY ;;
     CURSOR_API_KEY) cursor_external_field api_key ;;
     *) field "$1" ;;
   esac
@@ -644,7 +643,7 @@ publish_fix_token() {
   local max_bytes="${AGENT_PUBLISH_MAX_BYTES:-8388608}" max_files="${AGENT_FIX_MAX_FILES:-20}"
   local tmp listing member previous path base64_file base_json new_json api_path suppression_rc changes
   local branch sha headline attempt tier signature body resp rc oid created=0 default_branch pr_url pr_number pr_repo repo
-  local tool profile router_key_field name value external_bucket="" cursor_external_bucket="" need_zai=0 need_cursor=0 patch_ready_only=${7:-0}
+  local tool profile router_key_field name value zai_bucket="" cursor_external_bucket="" need_zai=0 need_cursor=0 patch_ready_only=${7:-0}
   local -a credential_names=() credential_values=()
   local -a members=()
   tmp=$(mktemp -d)
@@ -709,11 +708,11 @@ publish_fix_token() {
   profile=$(tool_profile "$tool")
   mapfile -t credential_names < <(jq -r --arg t "$profile" '.[$t].env[]?' <<<"$AGENT_TASK_PROFILES")
   for name in "${credential_names[@]}"; do
-    case "$name" in ZAI_SUBSCRIPTION_KEY | ZAI_MODEL) need_zai=1 ;; esac
+    case "$name" in ZAI_SUBSCRIPTION_KEY) need_zai=1 ;; esac
     [ "$name" != CURSOR_API_KEY ] || need_cursor=1
   done
   if [ "$need_zai" -eq 1 ]; then
-    external_bucket=$(bao_req GET "$ZAI_BUCKET" "${6:-}") || external_bucket=""
+    zai_bucket=$(bao_req GET "$ZAI_BUCKET" "${6:-}") || zai_bucket=""
   fi
   if [ "$need_cursor" -eq 1 ]; then
     cursor_external_bucket=$(read_cursor_bucket "$(sandbox_role_for "$tool" fix)" "${6:-}") || cursor_external_bucket=""
@@ -848,7 +847,7 @@ publish_fix_token() {
       return 1
     fi
   done <"$tmp/paths"
-  unset cursor_external_bucket value
+  unset zai_bucket cursor_external_bucket value
   credential_values=()
   if ! fix_gitleaks "$tmp/scan"; then
     echo "guard: gitleaks" >"$rdir/reason"
@@ -1626,7 +1625,7 @@ deliver() {
 # the run to a detached waiter. Prints the job JSON; fails closed.
 run_job() {
   local id=$1 run=$2 prompt=$3 rdir="$STATE_DIR/$1/runs/$2"
-  local tool repo profile mode tty tty_login trusted_local=0 cont=0 login tok lease bucket external_bucket="" cursor_external_bucket="" mint gh="" cid name request tracker_access
+  local tool repo profile mode tty tty_login trusted_local=0 cont=0 login tok lease bucket zai_bucket="" cursor_external_bucket="" mint gh="" cid name request tracker_access
   local router_key_field="" sandbox_role_id="" sandbox_wrapped_secret_id="" sandbox_role="" role_response wrapped_response reason value worktree_snapshot
   local -a names args
   JOB_REDACT_VALUES=()
@@ -1691,9 +1690,9 @@ run_job() {
   }
   mapfile -t names < <(jq -r --arg t "$profile" '.[$t].env[]?' <<<"$AGENT_TASK_PROFILES")
   for name in "${names[@]}"; do
-    if [ "$name" = ZAI_SUBSCRIPTION_KEY ] || [ "$name" = ZAI_MODEL ]; then
-      external_bucket=$(bao_req GET "$ZAI_BUCKET" "$tok") || {
-        abort "$id" "$run" "external credential read failed" "$tok"
+    if [ "$name" = ZAI_SUBSCRIPTION_KEY ]; then
+      zai_bucket=$(bao_req GET "$ZAI_BUCKET" "$tok") || {
+        abort "$id" "$run" "Z.ai credential read failed" "$tok"
         return 1
       }
       break
@@ -1855,7 +1854,7 @@ run_job() {
   launch_event "$id" start started ""
   # A cancel that landed after the check above could not kill a container that had not started.
   if [ -e "$rdir/cancel" ]; then docker kill "$cid" >/dev/null 2>&1 || true; fi
-  unset bucket external_bucket cursor_external_bucket value role_response wrapped_response sandbox_role_id sandbox_wrapped_secret_id
+  unset bucket zai_bucket cursor_external_bucket value role_response wrapped_response sandbox_role_id sandbox_wrapped_secret_id
   echo running >"$rdir/state"
 
   if [ "$JOB_MANAGER" -eq 1 ]; then

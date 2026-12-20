@@ -19,10 +19,6 @@ env_template "ZAI_API_KEY" {
   error_on_missing_key  = true
 }
 
-env_template "ZAI_MODEL" {
-  source = "/etc/openbao-agent/templates/zai-model.ctmpl"
-}
-
 env_template "ZCODE_MCP_CONFIG" {
   source                = "/etc/openbao-agent/templates/zcode-mcp-public.ctmpl"
   error_on_missing_key  = true

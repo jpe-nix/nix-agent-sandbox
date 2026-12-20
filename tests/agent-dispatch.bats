@@ -566,7 +566,7 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   grep -qx 'SANDBOX_WRAPPED_SECRET_ID=sandbox-agent-wrapped-id-value' <<<"$env_data"
   [[ ! $env_data =~ AGENT_ROUTER_KEY|ZAI_SUBSCRIPTION_KEY|VIKUNJA_URL|ZAMMAD_URL ]]
   grep -q 'GET https://bao.test/v1/auth/approle/role/sandbox-zcode-write/role-id' "$STUB_DIR/calls.log"
-  ! grep -q 'secrets-external/data/ai/saas/zai' "$STUB_DIR/calls.log"
+  ! grep -q '/v1/ext-ai/data/zai/main/rw' "$STUB_DIR/calls.log"
   ! grep -q 'secret/data/apps/sandbox-agent' "$STUB_DIR/calls.log"
 }
 

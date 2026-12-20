@@ -60,11 +60,10 @@ SH
     template="templates/bao-agent/${config}.hcl"
     grep -Fq 'auth/approle/role/sandbox-zcode-' "$template"
     grep -Fq 'templates/zai-key.ctmpl' "$template"
-    grep -Fq 'templates/zai-model.ctmpl' "$template"
     grep -Fq 'templates/zcode-mcp-public.ctmpl' "$template"
   done
-  grep -Fq 'secrets-external/data/ai/saas/zai' templates/bao-agent/zai-key.ctmpl
-  grep -Fq 'secrets-external/data/ai/saas/zai' templates/bao-agent/zai-model.ctmpl
+  grep -Fq 'ext-ai/data/zai/main/rw' templates/bao-agent/zai-key.ctmpl
+  grep -Fq '.Data.data.ZAI_API_KEY' templates/bao-agent/zai-key.ctmpl
   grep -Fq '"mcp":{"servers":{}}' templates/bao-agent/zcode-mcp-public.ctmpl
   grep -Fq 'secret/data/apps/sandbox-agent' templates/bao-agent/zcode-mcp.ctmpl
 }

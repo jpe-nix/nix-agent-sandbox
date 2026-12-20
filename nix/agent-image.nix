@@ -186,8 +186,6 @@ let
       builtins.readFile ../templates/bao-agent/opencode-config.ctmpl;
     "etc/openbao-agent/templates/zai-key.ctmpl" =
       builtins.readFile ../templates/bao-agent/zai-key.ctmpl;
-    "etc/openbao-agent/templates/zai-model.ctmpl" =
-      builtins.readFile ../templates/bao-agent/zai-model.ctmpl;
     "etc/openbao-agent/templates/zcode-mcp.ctmpl" =
       builtins.readFile ../templates/bao-agent/zcode-mcp.ctmpl;
     "etc/openbao-agent/templates/zcode-mcp-public.ctmpl" =

@@ -361,7 +361,7 @@
                   .zcode.env == [] and .zcode.trackerAccess == false and
                   (.zcode | has("routerKeyField") or has("sandboxRouterKeyField") | not) and
                   .zai.env == ["ZAI_SUBSCRIPTION_KEY"] and
-                  .["zcode-web"].env == ["ZAI_SUBSCRIPTION_KEY", "ZAI_MODEL", "AGENT_WEB_TOKEN"] and
+                  .["zcode-web"].env == ["ZAI_SUBSCRIPTION_KEY", "AGENT_WEB_TOKEN"] and
                   .["claude-router"].trackerAccess == false and
                   .opencode.env == [] and .opencode.routerKeyField == "OPENCODE_ROUTER_KEY" and
                   .opencode.sandboxRouterKeyField == "sandbox_agent_router_llm_router_key" and
