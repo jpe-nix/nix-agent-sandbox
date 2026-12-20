@@ -53,6 +53,12 @@ in {
     env = [ "ANTHROPIC_API_KEY" ];
   };
 
+  # Z.ai subscription credential profile for provider-backed runs.
+  zai = {
+    batchCapable = true;
+    env = [ "ZAI_SUBSCRIPTION_KEY" ];
+  };
+
   # agent-dispatch tools: each job uses the profile named after its tool.
   # The dispatcher resolves each named value from its configured store and
   # copies it into the container. Routed CLIs receive only their router URL/key.
@@ -64,9 +70,14 @@ in {
       "AGENT_MODEL"
     ];
   };
-  # The OpenCode router tools (opencode, opencode-local, opencode-qwencloud)
-  # run under their own OpenBao roles, which cannot read
+  # ZCode and the OpenCode router tools run under their own OpenBao roles, which cannot read
   # tracker tokens, so none of these profiles grants tracker access.
+  zcode = {
+    batchCapable = true;
+    env = [ ];
+    trackerAccess = false;
+    ttyLogin = true;
+  };
   opencode = {
     batchCapable = true;
     env = [ ];
@@ -111,4 +122,12 @@ in {
   qwen-code-qwencloud = qwenCodeQwencloud;
   qwen-code = qwenCodeQwencloud;
   qwen-code-local = qwenCodeLocal;
+  zcode-web = {
+    batchCapable = true;
+    env = [
+      "ZAI_SUBSCRIPTION_KEY"
+      "ZAI_MODEL"
+      "AGENT_WEB_TOKEN"
+    ];
+  };
 }

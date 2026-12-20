@@ -1,8 +1,8 @@
 # nix-agent-sandbox
 
 Nix-built OCI runtime for fully autonomous AI coding agents (Claude Code,
-Codex CLI, Qwen Code, the installed ZCode CLI/harness package, OpenCode, and
-Cursor Agent). The container is the permission boundary: inside it,
+Codex CLI, Qwen Code, ZCode, OpenCode, and Cursor Agent). The container is the
+permission boundary: inside it,
 every tool runs with all approvals bypassed; outside it, nothing changes
 except a pushed branch/PR.
 
@@ -10,9 +10,8 @@ Architecture: [docs.jacobpevans.com/autonomous-agents](https://docs.jacobpevans.
 
 ## What this repo owns
 
-- `packages.<linux>.agent-image`: OCI image with coding CLIs (including the
-  installed ZCode CLI/harness package), Vikunja/Zammad MCP, git/gh/nix, repo
-  checks, and nix-ai rendered configs.
+- `packages.<linux>.agent-image`: OCI image with coding CLIs, ZCode Web/Server,
+  Vikunja/Zammad MCP, git/gh/nix, repo checks, and nix-ai rendered configs.
 - `packages.*.agent-cli`: `agent run|shell` dispatches through Apple `container`
   on macOS or Docker, locally or remotely with `--host`.
 - `packages.*.agent-dispatch`: `agent-dispatch` and `dispatch-ssh` run the job
@@ -22,7 +21,7 @@ Architecture: [docs.jacobpevans.com/autonomous-agents](https://docs.jacobpevans.
 - `packages.*.untrusted-job`: SSH runner for untrusted, non-zero-data-retention
   executors, with JSON output and an approved repository subset.
 - `homeManagerModules.untrusted-job`: Optional client package and configuration
-  for a restricted SSH alias and approved repository subset.
+  for a restricted SSH alias and native Web/Server URL.
 - `lib.egressDomains`: Egress allowlist enforced by the Docker host's CONNECT
   proxy.
 - `lib.taskProfiles`: Task profiles list the environment variables each
@@ -50,9 +49,9 @@ builder: `nix build .#agent-image`.
 
 `untrusted-job` submits batch work to the restricted dispatcher for untrusted,
 non-zero-data-retention executors. Its configuration
-contains the SSH alias and approved non-sensitive repository subset. The Home
-Manager module is disabled by default and requires an explicit repository list
-when enabled.
+contains the SSH alias, approved non-sensitive repository subset, and the SSO
+URL of the always-on native Web/Server session. The Home Manager module is
+disabled by default and requires an explicit repository list when enabled.
 An entry may be an exact `owner/repo` or an `owner/*` pattern.
 The `zcode-job` command remains as a compatibility alias.
 The `start` syntax is `untrusted-job start --tool <tool> [--profile
@@ -60,6 +59,7 @@ trusted-local] <owner/repo> <prompt>`.
 
 ```sh
 untrusted-job repos
+untrusted-job live
 untrusted-job start --tool opencode-qwencloud "$repo" "$prompt"
 untrusted-job start --tool qwen-code-local --profile trusted-local "$repo" "$prompt"
 untrusted-job status "$job_id"
@@ -72,22 +72,32 @@ untrusted-job cancel "$job_id"
 `DONE|<job-id>|<pr-url-or-no-pr>`, `PATCH_READY|<job-id>|no-pr`, or
 `FAIL|<job-id>|<reason>`. `UNTRUSTED_JOB_WAIT`
 sets the wait in seconds (default 240, clamped to 1–290); a timeout prints
-`FAIL|<job-id>|timeout` and leaves the job running.
+`FAIL|<job-id>|timeout` and leaves the job running. When a `zcode` job fails
+rate-limited (`exit 76`), the client retries once with
+`UNTRUSTED_JOB_FALLBACK_TOOL` (default `qwen-code`) for the same repository and
+prompt, and the replacement job id appears in every later line. The server
+reports `retrying` while it starts a batch fallback, then retries the job once
+inside the same job with
+`AGENT_DISPATCH_FALLBACK_TOOL` (default `qwen-code`; empty disables), so the job
+id stays the same and the client keeps waiting. Setting
+`UNTRUSTED_JOB_FALLBACK_TOOL` empty disables the client fallback.
 `UNTRUSTED_JOB_JSON=1` returns the immediate JSON response instead. Other
 commands print JSON. `result`
 requires a terminal job and includes `job`, `tool`, `repo`, `state`, `pr`, and
-`duration`. A `patch-ready` result appends its reason and complete leak-scanned
-unified diff; `status` and `result` exit successfully.
+`duration`. Server-fallback results also include `fallback_from: zcode`. A
+`patch-ready` result appends its reason and complete leak-scanned unified diff;
+`status` and `result` exit successfully. `live` returns the configured SSO URL;
 `repos` returns the approved subset.
 Dispatcher results can end as `succeeded`, `patch-ready`, `no-change`,
 `failed`, `cancelled`, `timeout`, `stalled`, `no_start`, or `backstop`.
 The previous `ZCODE_JOB_*` environment variable names remain accepted, with
 the `UNTRUSTED_JOB_*` names taking precedence.
-`start --tool` selects `opencode-qwencloud` (default), `qwen-code-qwencloud`,
-`opencode`, `opencode-local`, `qwen-code-local`, `cursor-agent`, or
-`claude-router`. The old names `opencode-qwen` and `qwen-code` remain working
-aliases for their Qwen Cloud profiles. The dispatcher reports the requested
-tool, and each job reports the tool it ran under. `--profile trusted-local` is
+`start --tool` selects `opencode-qwencloud` (default), `zcode`, `opencode`,
+`opencode-local`, `qwen-code-qwencloud`, `qwen-code-local`,
+`cursor-agent`, or `claude-router`. The old names `opencode-qwen` and
+`qwen-code` remain working aliases for their Qwen Cloud profiles. The
+dispatcher reports the requested tool, and each job reports the tool it ran
+under. `--profile trusted-local` is
 accepted only for `*-local` tools, but private repositories remain refused until
 the host has an exact repository allowlist; the current owner-level allowlist is
 not sufficient. Untrusted tools remain public-only. `UNTRUSTED_OK=public` is an
@@ -136,7 +146,9 @@ tool process or its mode-0600 MCP config; dispatched-job files are removed at ex
 
 `agent-dispatch` runs on the sandbox Docker host. A repo job is one disposable
 container plus one named Docker volume, `agent-job-<id>`, mounted at
-`/home/agent/work`. Each verb prints one JSON object.
+`/home/agent/work`. A repo-less ZCode terminal gets a read-only workspace with
+the public mirror URL placeholder and no repo volume. Each verb prints one JSON
+object.
 
 ```sh
 agent-dispatch start <tool> <owner/repo> <prompt>
@@ -149,15 +161,18 @@ agent-dispatch refresh
 agent-dispatch check
 ```
 
-- **Tools**: `opencode`, `opencode-local`, `opencode-qwencloud`,
-  `qwen-code-local`, `qwen-code-qwencloud`, `cursor-agent`, and
-  `claude-router`; `opencode-qwen` and `qwen-code` remain aliases for the
-  corresponding Qwen Cloud tools. Job ids are `j-` plus 16 hex digits. A batch
+- **Tools**: `zcode`, `opencode`, `opencode-local`,
+  `opencode-qwencloud`, `qwen-code-local`, `qwen-code-qwencloud`,
+  `cursor-agent`, and `claude-router`; `opencode-qwen` and `qwen-code` remain
+  aliases for the corresponding Qwen Cloud tools. Job ids are `j-` plus 16 hex
+  digits. A batch
   job needs a credential that works without a person:
   `opencode` and `opencode-local` use `AGENT_ROUTER_BASE_URL` and separate
   router keys: `opencode` uses `sandbox_agent_router_llm_router_key` with the
   first `go-*` model id available to its key, and `opencode-local` uses
   `sandbox_agent_local_router_llm_router_key` with router group `medium`.
+  `zcode` takes `ZAI_MODEL` only from OpenBao
+  `secrets-external/ai/saas/zai` and exits 65 when it is empty.
   `qwen-code-local` uses the local router group. The Qwen Cloud tools use the
   router key and `AGENT_MODEL`; its accepted aliases are `qwencloud-fast`
   (the default), `qwencloud-balanced`, and `qwencloud-max`. `cursor-agent` batch runs use `CURSOR_API_KEY`, `--print`,
@@ -168,7 +183,10 @@ agent-dispatch check
   against the router's `medium` capability with the same key; the router picks the model
   per request and it has no terminal session.
   Each tool runs under its own OpenBao AppRole, and `fix` runs use the read
-  role. Qwen Cloud tools are accepted only for public repositories. Local tools
+  role. `zcode` reads its Z.ai key inside the container from
+  `secrets-external/data/ai/saas/zai`; the dispatcher never delivers it.
+  `opencode-qwen` uses the validated Qwen Cloud model alias. Qwen Cloud tools
+  are accepted only for public repositories. Local tools
   accept `--profile trusted-local`, but private repositories remain refused
   until the host has an exact repository allowlist; the current owner-level
   allowlist is not sufficient. `cursor-agent` reads its API key through its
@@ -224,8 +242,10 @@ agent-dispatch check
   needs it. It is not reachable over SSH.
 - **`--tty`** runs the job on the caller's terminal (`ssh -t`, verb `tty`).
   The container gets a TTY and runs the tool's own interactive session with no
-  prompt. Terminal sessions are repository-bound and retain the existing
-  publish flow. A tool whose profile sets `ttyLogin` (opencode or cursor-agent)
+  prompt. A repo-less terminal is available only for `zcode`; it has no GitHub
+  token, repo volume or publishing step, and clones use the public tree in
+  `GIT_MIRROR_URL`. Repo-bound sessions retain the existing publish flow. A
+  tool whose profile sets `ttyLogin` (zcode, opencode, cursor-agent)
   signs in by hand inside the session and gets no router key or provider key. A
   hang-up or detach kills the container and the run settles as cancelled. A
   terminal job has no `continue`.
@@ -248,12 +268,22 @@ agent-dispatch check
   the cap and is dropped). Each finished run appends one JSON line, without
   model output, to `jobs.jsonl` in the state directory.
 
-The image retains the installed upstream ZCode CLI/harness package for
-in-container use. It is not a dispatcher runner profile.
+The image also runs the upstream ZCode Web/Server and includes
+`zcode-web-task`. The task client reads a prompt from stdin and writes a JSON
+`created` event with the native task id before sending it, followed by a
+terminal event. Its `start <workspace-name>` and `resume <task-id>
+<workspace-name>` commands use the same persistent workspace and task store as
+the Web UI. The service environment file (by default
+`/run/agent-service.env`) contains `ZAI_SUBSCRIPTION_KEY`, `ZAI_MODEL`, and
+`AGENT_WEB_TOKEN`; the supervisor and task client read the model from this
+shared file. The entrypoint loads it for the supervisor, and the task client
+loads it directly. A controller's own cancellation or timeout state takes
+precedence over a native task's terminal outcome.
 
 `dispatch-ssh` is the forced command for an `authorized_keys` entry. It
-reads `SSH_ORIGINAL_COMMAND` and accepts only the seven verbs. Repo-bound
-`tty <tool> <owner/repo>` is available to the supported tools. Extra words are
+reads `SSH_ORIGINAL_COMMAND` and accepts only the seven verbs. `tty <tool>` is
+accepted without a repository only for `zcode`; repo-bound `tty <tool>
+<owner/repo>` remains available to the supported tools. Extra words are
 refused. `tty` is refused without a terminal, so the entry needs the `pty`
 option. It passes each
 word to `agent-dispatch` as its own argument, and the prompt is the rest of
@@ -281,9 +311,10 @@ selected by the tool profile from `secret/data/apps/sandbox-agent-router`. It
 reads Vikunja and Zammad tokens from `secret/data/apps/sandbox-agent` and
 creates per-tool MCP configuration.
 The AppRole policy grants read access to both leaves. Its token has a
-server-side 15-minute TTL. The container reads no other OpenBao paths. Service
-credentials, host paths and the Docker socket are not passed as container
-arguments or mounts.
+server-side 15-minute TTL. The host supplies the Z.ai plan key from the
+external leaf only for profiles that request it. The container reads no other
+OpenBao paths. Service credentials, host paths and the Docker socket are not
+passed as container arguments or mounts.
 
 ### Environment
 
@@ -350,8 +381,8 @@ entries into that checkout's `automation/ci-workbook/`; it changes files only.
 | --- | --- |
 | `CI_RESOLVER_APP_ID` | GitHub App ID for checks; needed for automatic merges |
 
-`CI_RESOLVER_MODEL_TIERS` sets the ordered, comma-separated model tiers. The
-resolver uses `t2` for `opencode-local` and `t3` for the Qwen Cloud fallback.
+`CI_RESOLVER_MODEL_TIERS` sets the ordered, comma-separated model tiers.
+The resolver uses `t2` for `opencode-local` and `t3` for the Qwen Cloud fallback.
 The default, `t2,t3`, tries the local profile first and Qwen Cloud only after
 `t2` fails for the same signature. The currently accepted orders are `t2` and
 `t2,t3`; `t4` is unsupported. The Qwen Cloud tier is skipped for private
@@ -373,7 +404,8 @@ repositories. Set `t2` for local fixes only.
   container with no network and a read-only mount, and refuses on a finding.
 - **Session and event records**: a `--host` run bind-mounts a per-run host
   spool dir onto the Claude and Codex session subdirs (`~/.claude/projects`,
-  `~/.codex/sessions`) under `/var/lib/agent-sandbox/spool/<run-id>/`, so their
+  `~/.codex/sessions`) and the ZCode CLI event log dir (`~/.zcode/cli/log`)
+  under `/var/lib/agent-sandbox/spool/<run-id>/`, so their
   records outlive `--rm`. A host-side Cribl Edge shipper can tail them; the host
   provisioning creates the spool root and prunes old runs. Only the record
   subdirs are mounted — never the state-home roots,

@@ -31,7 +31,7 @@ in
     liveUrl = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      description = "Deprecated. This option has no effect and can be removed.";
+      description = "HTTPS URL of the always-on ZCode Web/Server session; only the live verb uses it.";
     };
     package = lib.mkOption {
       type = lib.types.package;
@@ -40,10 +40,6 @@ in
     };
   };
   config = lib.mkMerge [
-    {
-      warnings = lib.optional (cfg.liveUrl != null)
-        "programs.untrusted-job.liveUrl has no effect and can be removed.";
-    }
     (lib.mkIf (!cfg.disabled) {
       assertions = [
         {
@@ -52,9 +48,10 @@ in
         }
       ];
       home.packages = [ cfg.package ];
-      xdg.configFile."untrusted-job/config.json".text = builtins.toJSON {
-        inherit (cfg) sshHost allowedRepos;
-      };
+      xdg.configFile."untrusted-job/config.json".text = builtins.toJSON (
+        { inherit (cfg) sshHost allowedRepos; }
+        // lib.optionalAttrs (cfg.liveUrl != null) { inherit (cfg) liveUrl; }
+      );
     })
   ];
 }

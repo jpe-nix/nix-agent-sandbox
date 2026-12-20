@@ -15,7 +15,7 @@ SPOOL_DIR="${AGENT_SPOOL_DIR:-/var/lib/agent-sandbox/spool}"
 usage() {
   cat >&2 <<'EOF'
 usage:
-  agent run [--tool claude|codex|qwen|opencode|cursor-agent]
+  agent run [--tool claude|codex|qwen|zcode|opencode|cursor-agent]
             [--host fqdn] [--profile name] [--no-oauth] <prompt...>
   agent shell [--host fqdn]
 
@@ -76,7 +76,7 @@ env_flags() {
   shift || true
   local -a fixed_vars=()
   case "$tool" in
-    opencode)
+    zcode | opencode | cursor-agent)
       fixed_vars=(AGENT_ROUTER_BASE_URL AGENT_ROUTER_KEY)
       ;;
     qwen | qwen-code | qwen-code-qwencloud | qwen-code-local | opencode-qwen | opencode-qwencloud)
@@ -104,7 +104,7 @@ profile_vars() {
 
 require_tool_profile() {
   case "$1" in
-    qwen | opencode | cursor-agent)
+    qwen | zcode | opencode | cursor-agent)
       [ "$2" = "$1" ] || {
         echo "agent: routed tool '$1' requires its matching task profile." >&2
         return 64
@@ -266,7 +266,7 @@ apply_host() {
 # root. The roots hold the baked autonomous configs (~/.codex/config.toml etc.)
 # and the OAuth creds injected by inject_oauth_creds; mounting a root would
 # shadow the configs and spill the creds onto the host disk. The subdirs
-# (~/.claude/projects and ~/.codex/sessions) hold only session
+# (~/.claude/projects, ~/.codex/sessions and ~/.zcode/cli/log) hold only session
 # or event records, which a host-side log shipper can tail before --rm teardown.
 #
 # docker auto-creates a missing bind source as root, but the agent runs as uid
@@ -281,12 +281,13 @@ spool_mount_flags() {
   local run_id="$1"
   local rd="${SPOOL_DIR}/${run_id}"
   if ! docker run --rm -v "${SPOOL_DIR}:/spool" --entrypoint mkdir "$IMAGE" \
-    -p "/spool/${run_id}/claude" "/spool/${run_id}/codex" >&2; then
+    -p "/spool/${run_id}/claude" "/spool/${run_id}/codex" "/spool/${run_id}/zcode" >&2; then
     echo "agent: could not prepare the record spool at ${rd} (is /var/lib/agent-sandbox/spool present on the host?); this run's records will not be captured." >&2
     return 0
   fi
   printf -- '-v\n%s\n' "${rd}/claude:/home/agent/.claude/projects"
   printf -- '-v\n%s\n' "${rd}/codex:/home/agent/.codex/sessions"
+  printf -- '-v\n%s\n' "${rd}/zcode:/home/agent/.zcode/cli/log"
 }
 
 cmd="${1:-}"
@@ -337,7 +338,7 @@ case "$cmd" in
 
     if [ -z "${profile}" ]; then
       case "${tool}" in
-        qwen | opencode | cursor-agent) profile="${tool}" ;;
+        qwen | zcode | opencode | cursor-agent) profile="${tool}" ;;
         qwen-code) profile=qwen-code-qwencloud ;;
         qwen-code-qwencloud) profile=qwen-code-qwencloud ;;
         qwen-code-local) profile=qwen-code-local ;;

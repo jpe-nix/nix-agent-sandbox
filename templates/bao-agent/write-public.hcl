@@ -19,6 +19,11 @@ env_template "AGENT_ROUTER_KEY" {
   error_on_missing_key  = true
 }
 
+env_template "ZCODE_MCP_CONFIG" {
+  source                = "/etc/openbao-agent/templates/zcode-mcp-public.ctmpl"
+  error_on_missing_key  = true
+}
+
 exec {
   command                   = ["@AGENT_ENTRYPOINT@"]
   restart_on_secret_changes = "never"

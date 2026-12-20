@@ -14,6 +14,61 @@ bash_stub() {
   chmod +x "$1"
 }
 
+@test "entrypoint selects the ZCode AppRole config for start and fix" {
+  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
+  local home="$BATS_TEST_TMPDIR/zcode-home" tools="$BATS_TEST_TMPDIR/zcode-bin"
+  local auth_dir="$BATS_TEST_TMPDIR/zcode-auth" mode expected_config
+  mkdir -p "$home" "$tools" "$auth_dir"
+  printf '%s\n' '{"zcode":{"env":[],"trackerAccess":false}}' >"$home/.agent-profiles.json"
+  bash_stub "$tools/id" <<'SH'
+echo 1000
+SH
+  bash_stub "$tools/bao" <<'SH'
+set -euo pipefail
+test "$1" = agent
+test "$2" = "-config=/etc/openbao-agent/${EXPECTED_CONFIG}.hcl"
+test -z "${SANDBOX_ROLE_ID:-}"
+test -z "${SANDBOX_WRAPPED_SECRET_ID:-}"
+test "${BAO_ADDR}" = https://bao.test
+test "$(cat "$STUB_AUTH_DIR/role-id")" = role-id-test
+test "$(cat "$STUB_AUTH_DIR/wrapped-secret-id")" = wrapped-secret-id-test
+test "$(ls -l "$STUB_AUTH_DIR/role-id" | cut -c2-10)" = rw-------
+test "$(ls -l "$STUB_AUTH_DIR/wrapped-secret-id" | cut -c2-10)" = rw-------
+printf '%s\n' "$2" >>"$STUB_DIR/configs"
+SH
+  for mode in start fix; do
+    if [ "$mode" = fix ]; then expected_config=read-zcode; else expected_config=write-zcode; fi
+    run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$BATS_TEST_TMPDIR" \
+      STUB_AUTH_DIR="$auth_dir" AGENT_SANDBOX=1 AGENT_DISPATCHED_JOB=1 \
+      AGENT_TOOL=zcode AGENT_PROFILE=zcode AGENT_MODE="$mode" \
+      AGENT_PROMPT='Inspect the repository' BAO_ADDR=https://bao.test \
+      SANDBOX_ROLE_ID=role-id-test SANDBOX_WRAPPED_SECRET_ID=wrapped-secret-id-test \
+      AGENT_OPENBAO_AUTH_DIR="$auth_dir" EXPECTED_CONFIG="$expected_config" \
+      AGENT_BRANCH=task AGENT_REPO=example/repo \
+      AGENT_EXPECTED_SHA=0000000000000000000000000000000000000000 \
+      bash -euo pipefail "$ENTRYPOINT"
+    [ "$status" -eq 0 ]
+    [ ! -e "$auth_dir/role-id" ]
+    [ ! -e "$auth_dir/wrapped-secret-id" ]
+  done
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/configs" | tr -d ' ')" = 2 ]
+}
+
+@test "ZCode Agent templates render the subscription and tracker-free MCP config" {
+  local config template
+  for config in read-zcode write-zcode; do
+    template="templates/bao-agent/${config}.hcl"
+    grep -Fq 'auth/approle/role/sandbox-zcode-' "$template"
+    grep -Fq 'templates/zai-key.ctmpl' "$template"
+    grep -Fq 'templates/zai-model.ctmpl' "$template"
+    grep -Fq 'templates/zcode-mcp-public.ctmpl' "$template"
+  done
+  grep -Fq 'secrets-external/data/ai/saas/zai' templates/bao-agent/zai-key.ctmpl
+  grep -Fq 'secrets-external/data/ai/saas/zai' templates/bao-agent/zai-model.ctmpl
+  grep -Fq '"mcp":{"servers":{}}' templates/bao-agent/zcode-mcp-public.ctmpl
+  grep -Fq 'secret/data/apps/sandbox-agent' templates/bao-agent/zcode-mcp.ctmpl
+}
+
 @test "entrypoint selects the OpenCode local router key field from its profile" {
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home="$BATS_TEST_TMPDIR/local-key-home" tools="$BATS_TEST_TMPDIR/local-key-bin"
@@ -188,6 +243,7 @@ SH
     role=$(sed -nE 's/^[[:space:]]*secret_id_response_wrapping_path[[:space:]]*=[[:space:]]*"auth\/approle\/role\/([^/]+)\/secret-id"[[:space:]]*$/\1/p' "$hcl")
     case "$role" in
       sandbox-agent-write | sandbox-agent-read | sandbox-opencode-write | sandbox-opencode-read | \
+        sandbox-zcode-write | sandbox-zcode-read | \
         sandbox-cursor-write | sandbox-cursor-read) ;;
       *)
         echo "wrapping role is not minted by the dispatcher: $hcl ($role)" >&2
@@ -195,6 +251,8 @@ SH
         ;;
     esac
   done
+  [ "$(sed -nE 's/^[[:space:]]*secret_id_response_wrapping_path[[:space:]]*=[[:space:]]*"auth\/approle\/role\/([^/]+)\/secret-id"[[:space:]]*$/\1/p' templates/bao-agent/write-zcode.hcl)" = sandbox-zcode-write ]
+  [ "$(sed -nE 's/^[[:space:]]*secret_id_response_wrapping_path[[:space:]]*=[[:space:]]*"auth\/approle\/role\/([^/]+)\/secret-id"[[:space:]]*$/\1/p' templates/bao-agent/read-zcode.hcl)" = sandbox-zcode-read ]
   [ "$(sed -nE 's/^[[:space:]]*secret_id_response_wrapping_path[[:space:]]*=[[:space:]]*"auth\/approle\/role\/([^/]+)\/secret-id"[[:space:]]*$/\1/p' templates/bao-agent/write-cursor.hcl)" = sandbox-cursor-write ]
   [ "$(sed -nE 's/^[[:space:]]*secret_id_response_wrapping_path[[:space:]]*=[[:space:]]*"auth\/approle\/role\/([^/]+)\/secret-id"[[:space:]]*$/\1/p' templates/bao-agent/read-cursor.hcl)" = sandbox-cursor-read ]
 }

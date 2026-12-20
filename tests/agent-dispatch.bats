@@ -39,6 +39,7 @@ setup() {
     STUB_ROUTER_HTTP_STATUS STUB_ROUTER_MODELS STUB_ROUTER_RESPONSE STUB_LOGIN_ERROR \
     STUB_REPO_PRIVATE STUB_WORK_DIFF STUB_WORK_FAIL STUB_FAKE_CLOCK STUB_TIME_STEP STUB_LOG_EVERY_WAIT \
     AGENT_PRIVATE_REPO_ALLOWLIST AGENT_MODEL AGENT_PACKAGE_INDEX_URL
+  unset AGENT_DISPATCH_FALLBACK_TOOL ZCODE_JOB_FALLBACK_TOOL
   export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
   export AGENT_DISPATCH_STATE_DIR="$BATS_TEST_TMPDIR/state"
   export AGENT_SPOOL_DIR="$BATS_TEST_TMPDIR/spool"
@@ -246,6 +247,18 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
     .executor == "qwen-code-qwencloud" and .tier == "qwencloud-fast" and .job_id == $id and
     .phase == "start" and .outcome == "started" and .reason == "" and
     (.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")))' "$events"
+}
+
+@test "ZCode jobs write the standard launch event" {
+  local id events
+  export STUB_NO_WAITER=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  events="$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  jq -se --arg id "$id" 'length == 1 and (.[0] |
+    .event == "agent_launch" and .executor == "zcode" and .job_id == $id and
+    .phase == "start" and .outcome == "started" and .reason == "")' "$events"
 }
 
 @test "a successful job writes one ok end launch event" {
@@ -545,6 +558,18 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   no_secret_on_a_command_line
 }
 
+@test "zcode uses its own wrapped role and skips dispatcher-side Z.ai and tracker reads" {
+  local env_data
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
+  grep -qx 'SANDBOX_WRAPPED_SECRET_ID=sandbox-agent-wrapped-id-value' <<<"$env_data"
+  [[ ! $env_data =~ AGENT_ROUTER_KEY|ZAI_SUBSCRIPTION_KEY|VIKUNJA_URL|ZAMMAD_URL ]]
+  grep -q 'GET https://bao.test/v1/auth/approle/role/sandbox-zcode-write/role-id' "$STUB_DIR/calls.log"
+  ! grep -q 'secrets-external/data/ai/saas/zai' "$STUB_DIR/calls.log"
+  ! grep -q 'secret/data/apps/sandbox-agent' "$STUB_DIR/calls.log"
+}
+
 @test "an HTTP package index configures the package index and trusted host" {
   local env_data
   export AGENT_PACKAGE_INDEX_URL='http://cache.example.test:3141/root/pypi/+simple/'
@@ -697,6 +722,8 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
 @test "each supported tool and mode selects its own sandbox role; env overrides win" {
   local row tool mode role expected_role_reads
   local -a rows=(
+    "zcode start sandbox-zcode-write"
+    "zcode fix sandbox-zcode-read"
     "opencode start sandbox-opencode-write"
     "opencode fix sandbox-opencode-read"
     "opencode-local start sandbox-opencode-write"
@@ -761,7 +788,7 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
 
 @test "the GitHub token is minted for one repo with contents and pull_requests only" {
   local rec read_rec prop_rec f
-  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   rec=$(http_rec "POST https://bao.test/v1/auth/approle/login")
   [ "$(jq -cS . "$rec.body")" = '{"role_id":"role-id-value","secret_id":"secret-id-value"}' ]
@@ -1193,6 +1220,117 @@ run_state() {
 
 renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok1' "$STUB_DIR/calls.log" || true; }
 
+@test "batch zcode exit 76 retries qwen-code once with the original prompt" {
+  local id prompt='original batch prompt'
+  export STUB_EXIT_SEQUENCE=76,0 STUB_NTFY_COUNT=1 STUB_EXPECT_RETRYING=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "$prompt"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = qwen-code ]
+  [ "$(jq -r .fallback_from <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = succeeded ]
+  [ "$(jq -r .runs <<<"$output")" -eq 2 ]
+  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state")" = retrying ]
+  [ "$(cat "$STUB_DIR/run1-state-before-fallback")" = retrying ]
+  [ -f "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/started" ]
+  [ "$(cat "$STUB_DIR/ntfy-count.$id")" -eq 1 ]
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/prompt" ]
+  create_args 2
+  has_pair -e AGENT_TOOL=qwen-code
+  [ "$(tar -xOf "$STUB_DIR/cp.2.tar" .agent-prompt)" = "$prompt" ]
+  jq -se 'map(select(.event == "agent_launch")) as $events |
+    ([$events[] | select(.phase == "start" and .outcome == "started")] | length) == 2 and
+    ([$events[] | select(.phase == "end" and .outcome == "rate_limited")] | length) == 1 and
+    any($events[]; .phase == "start" and .executor == "qwen-code")' \
+    "$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  grep -qF "agent-dispatch: $id: retrying zcode with qwen-code" \
+    "$AGENT_DISPATCH_STATE_DIR/$id/dispatch.log"
+}
+
+@test "a failed qwen-code fallback ends the job without a third run" {
+  local id
+  export STUB_EXIT_SEQUENCE=76,76 STUB_NTFY_COUNT=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "retry this prompt"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = qwen-code ]
+  [ "$(jq -r .fallback_from <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = "exit 76" ]
+  [ "$(jq -r .runs <<<"$output")" -eq 2 ]
+  [ -f "$STUB_DIR/create.2" ]
+  [ ! -e "$STUB_DIR/create.3" ]
+  [ "$(cat "$STUB_DIR/ntfy-count.$id")" -eq 1 ]
+}
+
+@test "a fallback that cannot start ends failed with one notification" {
+  local id
+  export STUB_EXIT_SEQUENCE=76,0 STUB_NTFY_COUNT=1 STUB_CREATE_FAIL_ON=2
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "retry this prompt"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .reason <<<"$output")" = "fallback did not start: container create failed" ]
+  [ "$(jq -r .runs <<<"$output")" -eq 2 ]
+  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/2/state")" = failed ]
+  [ "$(cat "$STUB_DIR/ntfy-count.$id")" -eq 1 ]
+}
+
+@test "exit 1 does not trigger the server fallback" {
+  local id
+  export STUB_EXIT=1
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
+  [ ! -e "$STUB_DIR/create.2" ]
+}
+
+@test "a non-zcode batch tool does not trigger the server fallback" {
+  local id
+  export STUB_EXIT=76
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = qwen-code ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
+  [ ! -e "$STUB_DIR/create.2" ]
+}
+
+@test "an empty server fallback tool disables the retry" {
+  local id
+  export AGENT_DISPATCH_FALLBACK_TOOL= STUB_EXIT=76
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
+  [ ! -e "$STUB_DIR/create.2" ]
+}
+
+@test "an invalid server fallback tool does not retry" {
+  local id
+  export AGENT_DISPATCH_FALLBACK_TOOL=unknown-tool STUB_EXIT=76
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = failed ]
+  [ "$(jq -r .runs <<<"$output")" -eq 1 ]
+  [ ! -e "$STUB_DIR/create.2" ]
+}
+
 @test "a cancel before the container starts settles the run without starting it" {
   local id
   export STUB_CANCEL_ON_CREATE=1
@@ -1385,14 +1523,14 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   : >"$STUB_DIR/container.log"
   export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_LOG_EVERY_WAIT=1
   export STUB_LEASE=0 STUB_WAIT_CALLS=6
-  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
   [ "$status" -eq 0 ]
   id=$(jq -r .job <<<"$output")
   [ "$(run_state "$output")" = succeeded ]
   jq -se --arg id "$id" 'map(select(.event == "checkin")) as $checks |
     ($checks | length) >= 4 and
     ([$checks[] | select(.progress == true)] | length) >= 3 and
-    all($checks[]; .job == $id and .tool == "qwen-code" and .repo == "dryvist/nix-ai" and
+    all($checks[]; .job == $id and .tool == "zcode" and .repo == "dryvist/nix-ai" and
       (.elapsed_s | type == "number") and (.progress | type == "boolean") and
       (.evidence | type == "array") and (.empty_checks | type == "number") and
       (if .progress then .empty_checks == 0 else .empty_checks == 1 end))' \

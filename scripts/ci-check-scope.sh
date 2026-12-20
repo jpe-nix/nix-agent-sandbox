@@ -48,7 +48,7 @@ elif [[ $event == pull_request ]]; then
       scripts/ci-resolver.py|tests/test_ci_resolver.py)
         add_target ci-resolver
         ;;
-      nix/untrusted-job.nix|nix/zcode-job.nix|scripts/zcode-job.sh|tests/zcode-job.bats|scripts/untrusted-job.sh|tests/untrusted-job.bats|tests/ssh-stub.sh)
+      nix/untrusted-job.nix|nix/zcode-job.nix|scripts/zcode-job.sh|tests/zcode-job.bats|scripts/untrusted-job.sh|tests/untrusted-job.bats|tests/ssh-stub.sh|scripts/zcode-model.mjs|tests/zcode-web-model.test.mjs)
         add_target untrusted-job
         ;;
       nix/untrusted-job-module.nix|nix/zcode-job-module.nix)
