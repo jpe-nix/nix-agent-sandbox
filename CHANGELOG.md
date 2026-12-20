@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.37.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.36.0...v1.37.0) (2026-12-20)
+
+
+### Features
+
+* **zcode:** read the Z.ai key from ext-ai and keep ZCode's native model ([#306](https://github.com/jpe-nix/nix-agent-sandbox/issues/306)) ([c0773fb](https://github.com/jpe-nix/nix-agent-sandbox/commit/c0773fb84526f67dd5fe0b87b38f99dbff1e1095))
+
 ## [1.36.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.35.0...v1.36.0) (2026-12-20)
 
 
