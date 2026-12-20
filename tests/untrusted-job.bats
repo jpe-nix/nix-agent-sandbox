@@ -6,7 +6,7 @@ setup() {
   export STUB_DIR="$BATS_TEST_TMPDIR/ssh"
   mkdir -p "$STUB_DIR"
   export UNTRUSTED_JOB_CONFIG="$BATS_TEST_TMPDIR/config.json"
-  jq -n '{sshHost: "agent-dispatch", allowedRepos: ["dryvist/example"]}' >"$UNTRUSTED_JOB_CONFIG"
+  jq -n '{sshHost: "agent-dispatch", allowedRepos: ["dryvist/example"], liveUrl: "https://zcode.example.test"}' >"$UNTRUSTED_JOB_CONFIG"
   export UNTRUSTED_JOB_JSON=1
   export UNTRUSTED_OK=public
   export JOB=j-0123456789abcdef
@@ -61,6 +61,14 @@ sanitized_git_env=$'GIT_TERMINAL_PROMPT=0\nGIT_ASKPASS=/bin/false\nGIT_CONFIG_GL
   [ "$(cat "$STUB_DIR/ssh-commands")" = "start opencode-qwencloud dryvist/example Review" ]
 }
 
+@test "start works without a configured live URL" {
+  jq 'del(.liveUrl)' "$UNTRUSTED_JOB_CONFIG" >"$STUB_DIR/config-next.json"
+  mv "$STUB_DIR/config-next.json" "$UNTRUSTED_JOB_CONFIG"
+  run client start --tool opencode-qwencloud dryvist/example Review
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "start opencode-qwencloud dryvist/example Review" ]
+}
+
 @test "start forwards only the Qwen Cloud request with text preserved" {
   export GH_TOKEN=github-secret GITHUB_TOKEN=github-secret BAO_TOKEN=bao-secret
   export OPENBAO_APPROLE_OPEN_LLM_SECRET_ID=role-secret
@@ -75,6 +83,16 @@ sanitized_git_env=$'GIT_TERMINAL_PROMPT=0\nGIT_ASKPASS=/bin/false\nGIT_CONFIG_GL
   for option in BatchMode=yes ForwardAgent=no ClearAllForwardings=yes 'SendEnv=-*'; do
     grep -Fx -- "$option" "$STUB_DIR/ssh-argv"
   done
+}
+
+@test "start forwards only the ZCode request with text preserved" {
+  local prompt='Review $(touch /tmp/not-executed) ; `id` "quotes"'
+  prompt+=$'\nnext line with unicode λ'
+  jq '.tool = "zcode"' "$STUB_DIR/response.json" >"$STUB_DIR/next.json"
+  mv "$STUB_DIR/next.json" "$STUB_DIR/response.json"
+  run client start --tool zcode dryvist/example "$prompt"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "start zcode dryvist/example $prompt" ]
 }
 
 @test "start transports a valid Qwen Cloud model and drops an invalid one" {
@@ -213,6 +231,18 @@ sanitized_git_env=$'GIT_TERMINAL_PROMPT=0\nGIT_ASKPASS=/bin/false\nGIT_CONFIG_GL
   [ "$status" -eq 64 ]
   no_ssh
   jq -n '{sshHost: "-proxy", allowedRepos: [] }' >"$UNTRUSTED_JOB_CONFIG"
+  run client start --tool opencode-qwencloud dryvist/example Review
+  [ "$status" -eq 64 ]
+  no_ssh
+  jq '.sshHost = "agent-dispatch" | .allowedRepos = ["dryvist/example"] | .liveUrl = "http://zcode.example.test"' \
+    "$UNTRUSTED_JOB_CONFIG" >"$STUB_DIR/config-next.json"
+  mv "$STUB_DIR/config-next.json" "$UNTRUSTED_JOB_CONFIG"
+  run client start --tool opencode-qwencloud dryvist/example Review
+  [ "$status" -eq 64 ]
+  no_ssh
+  jq '.sshHost = "agent-dispatch" | .allowedRepos = ["dryvist/example"] | .liveUrl = false' \
+    "$UNTRUSTED_JOB_CONFIG" >"$STUB_DIR/config-next.json"
+  mv "$STUB_DIR/config-next.json" "$UNTRUSTED_JOB_CONFIG"
   run client start --tool opencode-qwencloud dryvist/example Review
   [ "$status" -eq 64 ]
   no_ssh
@@ -538,6 +568,23 @@ sanitized_git_env=$'GIT_TERMINAL_PROMPT=0\nGIT_ASKPASS=/bin/false\nGIT_CONFIG_GL
   run client repos
   [ "$status" -eq 0 ]
 }
+
+@test "live returns the native ZCode Web server URL without SSH" {
+  run client live
+  [ "$status" -eq 0 ]
+  jq -e '.url == "https://zcode.example.test" and .surface == "zcode-web-server"' <<<"$output"
+  no_ssh
+}
+
+@test "live without a configured URL fails before SSH" {
+  jq 'del(.liveUrl)' "$UNTRUSTED_JOB_CONFIG" >"$STUB_DIR/config-next.json"
+  mv "$STUB_DIR/config-next.json" "$UNTRUSTED_JOB_CONFIG"
+  run client live
+  [ "$status" -eq 64 ]
+  jq -e '.error == "untrusted-job live needs liveUrl in the configuration"' <<<"$output"
+  no_ssh
+}
+
 @test "trusted-local is rejected for Qwen Cloud before SSH" {
   unset UNTRUSTED_OK
   run client start --tool qwen-code-qwencloud --profile trusted-local dryvist/example Review
@@ -571,9 +618,162 @@ sanitized_git_env=$'GIT_TERMINAL_PROMPT=0\nGIT_ASKPASS=/bin/false\nGIT_CONFIG_GL
   no_ssh
 }
 
-@test "retired zcode tool is refused before SSH" {
+@test "a rate-limited zcode job falls back once to qwen-code" {
+  unset UNTRUSTED_JOB_JSON
+  local old_id=j-aaaaaaaaaaaaaaaa new_id=j-bbbbbbbbbbbbbbbb
+  jq -n --arg job "$old_id" '{job: $job, tool: "zcode", repo: "dryvist/example",
+    state: "starting", duration: 0, pr: ""}' >"$STUB_DIR/response.json"
+  mkdir -p "$STUB_DIR/replies"
+  jq -n --arg job "$old_id" '{job: $job, tool: "zcode", repo: "dryvist/example",
+    state: "failed", duration: 5, pr: "", reason: "exit 76"}' >"$STUB_DIR/replies/2"
+  jq -n --arg job "$new_id" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "starting", duration: 0, pr: ""}' >"$STUB_DIR/replies/3"
+  jq -n --arg job "$new_id" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "succeeded", duration: 9, pr: "https://github.com/dryvist/example/pull/7"}' >"$STUB_DIR/replies/4"
+  run --separate-stderr client start --tool zcode dryvist/example Review
+  [ "$status" -eq 0 ]
+  [ "$output" = "DONE|$new_id|https://github.com/dryvist/example/pull/7" ]
+  [ "$stderr" = "untrusted-job: zcode rate-limited (exit 76) on $old_id; retrying with qwen-code as $new_id" ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'start zcode dryvist/example Review\nstatus %s\nstart qwen-code dryvist/example Review\nstatus %s' "$old_id" "$new_id")" ]
+}
+
+@test "a server fallback continues under the same job id without a second client start" {
+  unset UNTRUSTED_JOB_JSON
+  jq -n --arg job "$JOB" '{job: $job, tool: "zcode", repo: "dryvist/example",
+    state: "starting", duration: 0, pr: ""}' >"$STUB_DIR/response.json"
+  mkdir -p "$STUB_DIR/replies"
+  jq -n --arg job "$JOB" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "running", duration: 5, pr: "", fallback_from: "zcode"}' >"$STUB_DIR/replies/2"
+  jq -n --arg job "$JOB" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "succeeded", duration: 9, pr: "", fallback_from: "zcode"}' >"$STUB_DIR/replies/3"
+  run --separate-stderr client start --tool zcode dryvist/example Review
+  [ "$status" -eq 0 ]
+  [ "$output" = "DONE|$JOB|no-pr" ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'start zcode dryvist/example Review\nstatus %s\nstatus %s' "$JOB" "$JOB")" ]
+}
+
+@test "retrying keeps the start wait loop polling without a second client start" {
+  unset UNTRUSTED_JOB_JSON
+  export UNTRUSTED_JOB_WAIT=10
+  jq -n --arg job "$JOB" '{job: $job, tool: "zcode", repo: "dryvist/example",
+    state: "starting", duration: 0, pr: ""}' >"$STUB_DIR/response.json"
+  mkdir -p "$STUB_DIR/replies"
+  jq -n --arg job "$JOB" '{job: $job, tool: "zcode", repo: "dryvist/example",
+    state: "retrying", duration: 5, pr: "", reason: "exit 76"}' >"$STUB_DIR/replies/2"
+  jq -n --arg job "$JOB" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "succeeded", duration: 9, pr: ""}' >"$STUB_DIR/replies/3"
+  run client start --tool zcode dryvist/example Review
+  [ "$status" -eq 0 ]
+  [ "$output" = "DONE|$JOB|no-pr" ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = \
+    "$(printf 'start zcode dryvist/example Review\nstatus %s\nstatus %s' "$JOB" "$JOB")" ]
+}
+
+@test "start accepts a response already moved to the server fallback tool" {
+  unset UNTRUSTED_JOB_JSON
+  export UNTRUSTED_JOB_WAIT=10
+  jq -n --arg job "$JOB" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "starting", duration: 0, pr: "", fallback_from: "zcode"}' >"$STUB_DIR/response.json"
+  mkdir -p "$STUB_DIR/replies"
+  jq -n --arg job "$JOB" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "succeeded", duration: 9, pr: "", fallback_from: "zcode"}' >"$STUB_DIR/replies/2"
+  run client start --tool zcode dryvist/example Review
+  [ "$status" -eq 0 ]
+  [ "$output" = "DONE|$JOB|no-pr" ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'start zcode dryvist/example Review\nstatus %s' "$JOB")" ]
+}
+
+@test "a failed server fallback does not trigger a second client retry" {
+  unset UNTRUSTED_JOB_JSON
+  jq -n --arg job "$JOB" '{job: $job, tool: "zcode", repo: "dryvist/example",
+    state: "starting", duration: 0, pr: ""}' >"$STUB_DIR/response.json"
+  mkdir -p "$STUB_DIR/replies"
+  jq -n --arg job "$JOB" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "running", duration: 5, pr: "", fallback_from: "zcode"}' >"$STUB_DIR/replies/2"
+  jq -n --arg job "$JOB" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "failed", duration: 9, pr: "", reason: "exit 76", fallback_from: "zcode"}' \
+    >"$STUB_DIR/replies/3"
+  run --separate-stderr client start --tool zcode dryvist/example Review
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL|$JOB|exit 76" ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'start zcode dryvist/example Review\nstatus %s\nstatus %s' "$JOB" "$JOB")" ]
+}
+
+@test "result reports the server fallback tool and its source" {
+  jq '.tool = "qwen-code" | .fallback_from = "zcode"' \
+    "$STUB_DIR/response.json" >"$STUB_DIR/next.json"
+  mv "$STUB_DIR/next.json" "$STUB_DIR/response.json"
+  run client result "$JOB"
+  [ "$status" -eq 0 ]
+  jq -e '.tool == "qwen-code" and .fallback_from == "zcode" and
+    (.result | contains("tool: qwen-code\nfallback_from: zcode"))' <<<"$output"
+}
+
+@test "the fallback happens at most once" {
+  unset UNTRUSTED_JOB_JSON
+  local old_id=j-aaaaaaaaaaaaaaaa new_id=j-bbbbbbbbbbbbbbbb
+  jq -n --arg job "$old_id" '{job: $job, tool: "zcode", repo: "dryvist/example",
+    state: "starting", duration: 0, pr: ""}' >"$STUB_DIR/response.json"
+  mkdir -p "$STUB_DIR/replies"
+  jq -n --arg job "$old_id" '{job: $job, tool: "zcode", repo: "dryvist/example",
+    state: "failed", duration: 5, pr: "", reason: "exit 76"}' >"$STUB_DIR/replies/2"
+  jq -n --arg job "$new_id" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "starting", duration: 0, pr: ""}' >"$STUB_DIR/replies/3"
+  jq -n --arg job "$new_id" '{job: $job, tool: "qwen-code", repo: "dryvist/example",
+    state: "failed", duration: 5, pr: "", reason: "exit 76"}' >"$STUB_DIR/replies/4"
+  run --separate-stderr client start --tool zcode dryvist/example Review
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL|$new_id|exit 76" ]
+  [ "$stderr" = "untrusted-job: zcode rate-limited (exit 76) on $old_id; retrying with qwen-code as $new_id" ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'start zcode dryvist/example Review\nstatus %s\nstart qwen-code dryvist/example Review\nstatus %s' "$old_id" "$new_id")" ]
+}
+
+@test "a failure that is not the rate limit does not fall back" {
+  unset UNTRUSTED_JOB_JSON
+  jq '.tool = "zcode" | .state = "failed" | .reason = "exit 1"' "$STUB_DIR/response.json" >"$STUB_DIR/next.json"
+  mv "$STUB_DIR/next.json" "$STUB_DIR/response.json"
+  run client start --tool zcode dryvist/example Review
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL|$JOB|exit 1" ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'start zcode dryvist/example Review\nstatus %s' "$JOB")" ]
+}
+
+@test "an empty UNTRUSTED_JOB_FALLBACK_TOOL disables the fallback" {
+  unset UNTRUSTED_JOB_JSON
+  export UNTRUSTED_JOB_FALLBACK_TOOL=
+  jq '.tool = "zcode" | .state = "failed" | .reason = "exit 76"' "$STUB_DIR/response.json" >"$STUB_DIR/next.json"
+  mv "$STUB_DIR/next.json" "$STUB_DIR/response.json"
+  run client start --tool zcode dryvist/example Review
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL|$JOB|exit 76" ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'start zcode dryvist/example Review\nstatus %s' "$JOB")" ]
+}
+
+@test "an invalid UNTRUSTED_JOB_FALLBACK_TOOL is refused before SSH" {
+  export UNTRUSTED_JOB_FALLBACK_TOOL=claude
   run client start --tool zcode dryvist/example Review
   [ "$status" -eq 64 ]
-  jq -e '.error == "Unsupported tool"' <<<"$output"
+  jq -e '.error == "Unsupported UNTRUSTED_JOB_FALLBACK_TOOL"' <<<"$output"
   no_ssh
+}
+
+@test "an explicit non-zcode tool never falls back" {
+  unset UNTRUSTED_JOB_JSON
+  jq '.tool = "opencode" | .state = "failed" | .reason = "exit 76"' \
+    "$STUB_DIR/response.json" >"$STUB_DIR/next.json"
+  mv "$STUB_DIR/next.json" "$STUB_DIR/response.json"
+  run client start --tool opencode dryvist/example Review
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL|$JOB|exit 76" ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'start opencode dryvist/example Review\nstatus %s' "$JOB")" ]
+}
+
+@test "continue never falls back" {
+  unset UNTRUSTED_JOB_JSON
+  jq '.tool = "zcode" | .state = "failed" | .reason = "exit 76"' "$STUB_DIR/response.json" >"$STUB_DIR/next.json"
+  mv "$STUB_DIR/next.json" "$STUB_DIR/response.json"
+  run client continue "$JOB" 'Add tests'
+  [ "$status" -eq 1 ]
+  [ "$output" = "FAIL|$JOB|exit 76" ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'status %s\ncontinue %s Add tests\nstatus %s' "$JOB" "$JOB" "$JOB")" ]
 }

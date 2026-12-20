@@ -26,6 +26,14 @@ setup() {
   grep -Fq "/spool/run-123/codex" "$STUB_LOG"
 }
 
+@test "host spool mounts ZCode CLI JSONL logs" {
+  local flags
+  flags="$(spool_mount_flags run-123)"
+
+  [[ "$flags" == *"${SPOOL_DIR}/run-123/zcode:/home/agent/.zcode/cli/log"* ]]
+  grep -Fq "/spool/run-123/zcode" "$STUB_LOG"
+}
+
 @test "sweep is retired: exits before any container and names the dispatcher" {
   run bash "$AGENT_CLI_SOURCE" sweep --group nix "hello"
   [ "$status" -eq 64 ]

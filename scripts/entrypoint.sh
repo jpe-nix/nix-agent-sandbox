@@ -5,8 +5,8 @@
 #   AGENT_SANDBOX=1   set by the image itself; refusal guard below
 #   AGENT_PROMPT      required (unless AGENT_SHELL=1): the task
 #   AGENT_TOOL        claude | claude-router | codex | qwen | qwen-code | qwen-code-qwencloud |
-#                     opencode | opencode-qwen | opencode-qwencloud |
-#                     cursor-agent (default: claude)
+#                     zcode | opencode | opencode-qwen | opencode-qwencloud |
+#                     cursor-agent | zcode-web (default: claude)
 #   AGENT_REPO        optional owner/name to clone, branch, and PR against
 #   AGENT_RUN_ID      stable run id; required for opencode, otherwise optional (default: timestamp)
 #   AGENT_SHELL=1     drop into bash instead of running an agent (debugging)
@@ -39,7 +39,7 @@ fi
 
 AGENT_TOOL="${AGENT_TOOL:-claude}"
 case "${AGENT_TOOL}" in
-  qwen | opencode | opencode-local | claude-router | shell | cursor-agent)
+  qwen | zcode | opencode | opencode-local | claude-router | shell | cursor-agent | zcode-web)
     if [ -n "${AGENT_PROFILE:-}" ] && [ "${AGENT_PROFILE}" != "${AGENT_TOOL}" ]; then
       echo "agent-entrypoint: routed tool '${AGENT_TOOL}' requires its matching task profile." >&2
       exit 64
@@ -133,6 +133,34 @@ require_cursor_api_key() {
   }
 }
 
+# Z.ai model ids come from OpenBao or the mounted service environment; the
+# router never lists GLM, so there is no fallback.
+require_zai_model() {
+  [ -n "${ZAI_MODEL:-}" ] || {
+    echo "agent-entrypoint: ZAI_MODEL is missing; set it in OpenBao secrets-external/ai/saas/zai or the ZCode service environment file." >&2
+    exit 65
+  }
+  case "${ZAI_MODEL}" in
+    *$'\n'* | *$'\r'*)
+      echo "agent-entrypoint: ZAI_MODEL must be a single line." >&2
+      exit 65
+      ;;
+  esac
+  zai_model=${ZAI_MODEL}
+  unset ZAI_MODEL
+}
+
+# ZCode 4 stores its key encrypted and needs a secret when the container has no
+# OS credential store. The secret file lives beside the store so a restarted
+# service can still read it; a caller-supplied secret source wins.
+zcode_credential_secret() {
+  [ -z "${ZCODE_CREDENTIAL_SECRET:-}" ] && [ -z "${ZCODE_CREDENTIAL_SECRET_FILE:-}" ] || return 0
+  ZCODE_CREDENTIAL_SECRET_FILE="${ZCODE_DATA_BASE_DIR}/credential-secret"
+  [ -s "${ZCODE_CREDENTIAL_SECRET_FILE}" ] ||
+    (umask 077 && head -c 48 /dev/urandom | base64 >"${ZCODE_CREDENTIAL_SECRET_FILE}")
+  export ZCODE_CREDENTIAL_SECRET_FILE
+}
+
 if [ -f "${HOME}/.agent-env" ]; then
   chmod 600 "${HOME}/.agent-env"
   env_file_error=0
@@ -199,6 +227,7 @@ case "${AGENT_TOOL}" in
     ;;
   opencode) AGENT_PROFILE="${AGENT_PROFILE:-opencode}" ;;
   opencode-local) AGENT_PROFILE="${AGENT_PROFILE:-opencode-local}" ;;
+  zcode) AGENT_PROFILE="${AGENT_PROFILE:-zcode}" ;;
   opencode-qwen) AGENT_PROFILE="${AGENT_PROFILE:-opencode-qwencloud}" ;;
   opencode-qwencloud) AGENT_PROFILE="${AGENT_PROFILE:-opencode-qwencloud}" ;;
   claude-router) AGENT_PROFILE="${AGENT_PROFILE:-claude-router}" ;;
@@ -210,6 +239,43 @@ case "${AGENT_TOOL}" in
     }
     ;;
   cursor-agent) AGENT_PROFILE="${AGENT_PROFILE:-cursor-agent}" ;;
+  zcode-web)
+    AGENT_PROFILE="${AGENT_PROFILE:-zcode-web}"
+    service_env="${AGENT_SERVICE_ENV_FILE:-/run/agent-service.env}"
+    [ -r "${service_env}" ] || {
+      echo "agent-entrypoint: ZCode service credential file is not readable." >&2
+      exit 64
+    }
+    seen_key=0
+    seen_model=0
+    seen_token=0
+    while IFS= read -r line || [ -n "${line}" ]; do
+      [ -n "${line}" ] || continue
+      case "${line}" in *=*) ;; *) echo "agent-entrypoint: invalid ZCode service environment file." >&2; exit 64 ;; esac
+      name="${line%%=*}"
+      value="${line#*=}"
+      case "${name}" in
+        ZAI_SUBSCRIPTION_KEY)
+          [ "${seen_key}" -eq 0 ] || { echo "agent-entrypoint: duplicate ZAI_SUBSCRIPTION_KEY." >&2; exit 64; }
+          seen_key=1
+          ZAI_SUBSCRIPTION_KEY="${value}"
+          ;;
+        ZAI_MODEL)
+          [ "${seen_model}" -eq 0 ] || { echo "agent-entrypoint: duplicate ZAI_MODEL." >&2; exit 64; }
+          seen_model=1
+          [ -n "${value}" ] || { echo "agent-entrypoint: ZAI_MODEL must not be empty." >&2; exit 64; }
+          ZAI_MODEL="${value}"
+          ;;
+        AGENT_WEB_TOKEN)
+          [ "${seen_token}" -eq 0 ] || { echo "agent-entrypoint: duplicate AGENT_WEB_TOKEN." >&2; exit 64; }
+          seen_token=1
+          AGENT_WEB_TOKEN="${value}"
+          ;;
+        *) echo "agent-entrypoint: unsupported name in ZCode service environment file." >&2; exit 64 ;;
+      esac
+    done <"${service_env}"
+    export ZAI_SUBSCRIPTION_KEY AGENT_WEB_TOKEN
+    ;;
 esac
 
 # Qwen Cloud model aliases are supplied by the host dispatcher. Accept only
@@ -279,6 +345,7 @@ if [ "${openbao_child}" != 1 ] && \
     openbao_agent_config=/etc/openbao-agent/write.hcl
   fi
   case "${AGENT_TOOL}" in
+    zcode) openbao_agent_config="${openbao_agent_config%.hcl}-zcode.hcl" ;;
     opencode | opencode-local | opencode-qwen | opencode-qwencloud | claude-router) openbao_agent_config="${openbao_agent_config%.hcl}-opencode.hcl" ;;
     qwen-code | qwen-code-qwencloud | qwen-code-local) openbao_agent_config="${openbao_agent_config%.hcl}-qwen.hcl" ;;
     cursor-agent) openbao_agent_config="${openbao_agent_config%.hcl}-cursor.hcl" ;;
@@ -298,6 +365,7 @@ unset AGENT_OPENBAO_CHILD AGENT_SANDBOX_ROUTER_KEY_FIELD
 configure_sandbox_mcp() {
   local config_path config_content
   case "${AGENT_TOOL}" in
+    zcode) config_path="${HOME}/.zcode/cli/config.json"; config_content="${ZCODE_MCP_CONFIG}" ;;
     qwen-code | qwen-code-qwencloud | qwen-code-local) config_path="${HOME}/.qwen/settings.json"; config_content="${QWEN_MCP_CONFIG}" ;;
     *) return 0 ;;
   esac
@@ -311,10 +379,11 @@ trap '
   rm -f "${openbao_agent_dir}/role-id" "${openbao_agent_dir}/wrapped-secret-id"
   if [ "${AGENT_DISPATCHED_JOB:-}" = 1 ]; then
     case "${AGENT_TOOL:-}" in
+      zcode) rm -f "${HOME}/.zcode/cli/config.json" "${HOME}/.zcode/v2/provider_config.json" ;;
       qwen-code | qwen-code-qwencloud | qwen-code-local) rm -f "${HOME}/.qwen/settings.json" ;;
     esac
   fi
-  unset AGENT_ROUTER_KEY CURSOR_API_KEY VIKUNJA_API_TOKEN ZAMMAD_HTTP_TOKEN \
+  unset AGENT_ROUTER_KEY ZAI_SUBSCRIPTION_KEY ZAI_API_KEY ZAI_MODEL CURSOR_API_KEY VIKUNJA_API_TOKEN ZAMMAD_HTTP_TOKEN \
     SANDBOX_ROLE_ID SANDBOX_WRAPPED_SECRET_ID AGENT_SANDBOX_ROUTER_KEY_FIELD
 ' EXIT
 if [ "${openbao_child:-}" = 1 ]; then
@@ -322,7 +391,7 @@ if [ "${openbao_child:-}" = 1 ]; then
 fi
 unset openbao_child
 
-if [ -z "${AGENT_PROMPT:-}" ] && [ "${AGENT_TTY:-}" != 1 ]; then
+if [ -z "${AGENT_PROMPT:-}" ] && [ "${AGENT_TOOL}" != zcode-web ] && [ "${AGENT_TTY:-}" != 1 ]; then
   echo "agent-entrypoint: AGENT_PROMPT is required (or AGENT_SHELL=1)." >&2
   exit 64
 fi
@@ -330,6 +399,36 @@ fi
 workdir="${HOME}/work"
 mkdir -p "${workdir}"
 cd "${workdir}" || exit
+
+if [ "${AGENT_PUBLIC_MIRROR:-}" = 1 ] && [ -z "${AGENT_REPO:-}" ] && \
+  [ "${AGENT_TOOL}" = zcode ] && [ "${AGENT_TTY:-}" = 1 ]; then
+  mirror_url="${GIT_MIRROR_URL:-}"
+  mirror_url="${mirror_url%/}"
+  case "$mirror_url" in
+    http://* | https://*) ;;
+    *) echo "agent-entrypoint: repo-less zcode requires a public GIT_MIRROR_URL." >&2; exit 64 ;;
+  esac
+  case "$mirror_url" in
+    */public) ;;
+    *) echo "agent-entrypoint: repo-less zcode only accepts the public mirror tree." >&2; exit 64 ;;
+  esac
+  case "$mirror_url" in
+    *[[:space:]]*) echo "agent-entrypoint: invalid GIT_MIRROR_URL." >&2; exit 64 ;;
+  esac
+  mirror_readme="Public mirror repositories: \${GIT_MIRROR_URL}/<owner>/<repo>."
+  if [ ! -f README.md ]; then
+    printf '%s\n' "$mirror_readme" >README.md || {
+      echo "agent-entrypoint: repo-less workspace README is missing." >&2
+      exit 64
+    }
+  fi
+  [ "$(cat README.md)" = "$mirror_readme" ] || {
+    echo "agent-entrypoint: repo-less workspace README is invalid." >&2
+    exit 64
+  }
+  git config --global "url.${mirror_url}/.insteadOf" "https://github.com/"
+  git config --global --add "url.${mirror_url}/.insteadOf" "git@github.com:"
+fi
 
 # --- Task profile: required environment ------------------------------------
 # The profile names the variables this run needs; the launcher forwards them
@@ -347,7 +446,7 @@ if [ -n "${AGENT_PROFILE:-}" ]; then
   fi
   while IFS= read -r var; do
     # Provider key checks below fail closed with their provider-specific path.
-    case "${var}" in CURSOR_API_KEY) continue ;; esac
+    case "${var}" in ZAI_MODEL | CURSOR_API_KEY) continue ;; esac
     [ -n "${!var:-}" ] || {
       echo "agent-entrypoint: AGENT_PROFILE '${AGENT_PROFILE}' requires ${var}." >&2
       exit 64
@@ -572,7 +671,7 @@ make_fix_outputs() {
 status=0
 if [ "${AGENT_TTY:-}" = 1 ]; then
   case "${AGENT_TOOL}" in
-    opencode | cursor-agent) "${AGENT_TOOL}" || status=$? ;;
+    zcode | opencode | cursor-agent) "${AGENT_TOOL}" || status=$? ;;
     *)
       echo "agent-entrypoint: '${AGENT_TOOL}' has no terminal session" >&2
       exit 64
@@ -653,6 +752,20 @@ case "${AGENT_TOOL}" in
       --openai-base-url "${AGENT_ROUTER_BASE_URL}" --prompt "${AGENT_PROMPT}" --yolo || status=$?
     unset qwen_router_key
     ;;
+  zcode)
+    [ -n "${ZAI_API_KEY:-}" ] || {
+      echo "agent-entrypoint: zcode needs ZAI_API_KEY." >&2
+      exit 64
+    }
+    export ZCODE_DATA_BASE_DIR="${ZCODE_DATA_BASE_DIR:-${HOME}/.zcode}"
+    mkdir -p "${ZCODE_DATA_BASE_DIR}"
+    zcode_credential_secret
+    require_zai_model
+    ZCODE_DEFAULT_MODEL=glm-5.3-flash \
+      ZAI_MODEL="${zai_model}" ZAI_API_KEY="${ZAI_API_KEY}" zcode-configure-key || exit $?
+    unset ZAI_API_KEY ZAI_MODEL
+    zcode --prompt "${AGENT_PROMPT}" --mode yolo || status=$?
+    ;;
   opencode | opencode-local | opencode-qwen | opencode-qwencloud)
     # The selected profile supplies the key; OpenCode uses a listed Go model,
     # local uses medium, and Qwen Cloud uses the validated runtime model alias.
@@ -725,8 +838,24 @@ case "${AGENT_TOOL}" in
     require_cursor_api_key
     cursor-agent --print --output-format text --force "${AGENT_PROMPT}" || status=$?
     ;;
+  zcode-web)
+    [ "${seen_key}" -eq 1 ] && [ "${seen_token}" -eq 1 ] &&
+      [ -n "${ZAI_SUBSCRIPTION_KEY}" ] && [ -n "${AGENT_WEB_TOKEN}" ] || {
+      echo "agent-entrypoint: ZCode service credentials must contain nonempty ZAI_SUBSCRIPTION_KEY and AGENT_WEB_TOKEN." >&2
+      exit 64
+    }
+    require_zai_model
+    export ZCODE_DATA_BASE_DIR="${ZCODE_DATA_BASE_DIR:-${HOME}/.zcode}"
+    mkdir -p "${ZCODE_DATA_BASE_DIR}"
+    zcode_credential_secret
+    ZAI_API_KEY="${ZAI_SUBSCRIPTION_KEY}" zcode-configure-key || exit $?
+    export ZCODE_SERVER_AUTH_TOKEN="${AGENT_WEB_TOKEN}"
+    export ZCODE_SERVER_HOST="${AGENT_SERVER_HOST:-0.0.0.0}"
+    export PORT="${AGENT_PORT:-8080}"
+    ZAI_MODEL="${zai_model}" exec zcode-web-supervisor
+    ;;
   *)
-    echo "agent-entrypoint: unknown AGENT_TOOL '${AGENT_TOOL}' (claude|claude-router|codex|qwen|qwen-code|qwen-code-qwencloud|qwen-code-local|opencode|opencode-local|opencode-qwen|opencode-qwencloud|shell|cursor-agent)" >&2
+    echo "agent-entrypoint: unknown AGENT_TOOL '${AGENT_TOOL}' (claude|claude-router|codex|qwen|qwen-code|qwen-code-qwencloud|qwen-code-local|zcode|opencode|opencode-local|opencode-qwen|opencode-qwencloud|shell|cursor-agent|zcode-web)" >&2
     exit 64
     ;;
 esac

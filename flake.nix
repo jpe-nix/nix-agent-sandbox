@@ -229,12 +229,15 @@
                   bats
                   coreutils
                   jq
+                  nodejs_24
                 ];
               }
               ''
                 mkdir -p tests
                 cp -r ${./scripts} scripts
                 chmod -R u+w tests scripts
+                cp ${./tests/zcode-web-model.test.mjs} tests/zcode-web-model.test.mjs
+                node --test tests/zcode-web-model.test.mjs
                 UNTRUSTED_JOB_BIN=${client}/bin UNTRUSTED_JOB_SCRIPTS=${./scripts} \
                   bats ${./tests/untrusted-job.bats}
                 touch $out
@@ -275,11 +278,41 @@
                     }
                   ];
                 }).config.programs.untrusted-job.allowedRepos;
+              withoutLiveUrl =
+                (pkgs.lib.evalModules {
+                  modules = [
+                    self.homeManagerModules.untrusted-job
+                    {
+                      # Stand-ins for the Home Manager options the module sets.
+                      options = {
+                        assertions = pkgs.lib.mkOption {
+                          type = pkgs.lib.types.listOf pkgs.lib.types.attrs;
+                          default = [ ];
+                        };
+                        home = pkgs.lib.mkOption { type = pkgs.lib.types.anything; };
+                        xdg = pkgs.lib.mkOption { type = pkgs.lib.types.anything; };
+                      };
+                    }
+                    {
+                      _module.args.pkgs = pkgs;
+                      _module.check = false;
+                      programs.untrusted-job = {
+                        disabled = false;
+                        sshHost = "agent-dispatch";
+                        allowedRepos = [ "owner/repo" ];
+                      };
+                    }
+                  ];
+                }).config;
+              withoutLiveUrlConfigJson =
+                builtins.fromJSON withoutLiveUrl.xdg.configFile."untrusted-job/config.json".text;
             in
             assert allowedRepos "owner/repo" && allowedRepos "Owner/*";
             assert !(allowedRepos "owner/*x");
             assert !(allowedRepos "*/repo");
             assert legacyAllowedRepos == [ "owner/repo" ];
+            assert builtins.all (item: item.assertion) withoutLiveUrl.assertions;
+            assert !(builtins.hasAttr "liveUrl" withoutLiveUrlConfigJson);
             pkgs.runCommand "untrusted-job-module-tests" { } "touch $out";
           zcode-job-module = self.checks.${system}.untrusted-job-module;
           # Fails unless every repo-check binary the image bakes onto PATH
@@ -322,9 +355,13 @@
                 ${builtins.toJSON (import ./nix/egress-domains.nix)}
                 EOF
                 jq -e '
-                  ([to_entries[] | select(.value.batchCapable == true) | .key] | sort) == ["claude-router", "cursor-agent", "dev", "opencode", "opencode-local", "opencode-qwen", "opencode-qwencloud", "qwen", "qwen-code", "qwen-code-local", "qwen-code-qwencloud"] and
+                  ([to_entries[] | select(.value.batchCapable == true) | .key] | sort) == ["claude-router", "cursor-agent", "dev", "opencode", "opencode-local", "opencode-qwen", "opencode-qwencloud", "qwen", "qwen-code", "qwen-code-local", "qwen-code-qwencloud", "zai", "zcode", "zcode-web"] and
                   .opencode.trackerAccess == false and .["opencode-local"].trackerAccess == false and
                   .["opencode-qwen"].trackerAccess == false and .["opencode-qwencloud"].trackerAccess == false and
+                  .zcode.env == [] and .zcode.trackerAccess == false and
+                  (.zcode | has("routerKeyField") or has("sandboxRouterKeyField") | not) and
+                  .zai.env == ["ZAI_SUBSCRIPTION_KEY"] and
+                  .["zcode-web"].env == ["ZAI_SUBSCRIPTION_KEY", "ZAI_MODEL", "AGENT_WEB_TOKEN"] and
                   .["claude-router"].trackerAccess == false and
                   .opencode.env == [] and .opencode.routerKeyField == "OPENCODE_ROUTER_KEY" and
                   .opencode.sandboxRouterKeyField == "sandbox_agent_router_llm_router_key" and
@@ -345,10 +382,11 @@
                   .["qwen-code-local"].sandboxRouterKeyField == "sandbox_agent_local_router_llm_router_key" and
                   (.["qwen-code"] | has("ttyLogin") | not) and
                   (.["cursor-agent"] | has("routerKeyField") | not) and
-                  ([.["opencode-local"], .["opencode-qwen"], .["opencode-qwencloud"], .["qwen-code-local"], .["qwen-code-qwencloud"], .["claude-router"]] | all(has("ttyLogin") | not))
+                  ([.zai, .["opencode-local"], .["opencode-qwen"], .["opencode-qwencloud"], .["qwen-code-local"], .["qwen-code-qwencloud"], .["zcode-web"], .["claude-router"]] | all(has("ttyLogin") | not)) and
+                  ([.zcode, .opencode, .["cursor-agent"]] | all(.ttyLogin == true))
                 ' profiles.json >/dev/null
                 jq -e '
-                  (has("zai") | not) and
+                  .zai == ["api.z.ai", "cdn-zcode.z.ai", "chat.z.ai", "zcode.z.ai"] and
                   .cursorAgent == [".cursor.sh", ".cursorapi.com"] and
                   .opencode == ["opencode.ai"] and
                   ([.modelApis[] | select(test("gemini|google"; "i"))] | length) == 0

@@ -93,6 +93,7 @@ case "$url" in
     resp='{"data":{"secret_id":"sandbox-agent-secret-id-value"}}'
     ;;
   */v1/secret/data/apps/open-llm) resp=$(cat "$STUB_DIR/bucket.json") ;;
+  */v1/secrets-external/data/ai/saas/zai) resp=$(cat "$BATS_TEST_DIRNAME/fixtures/zai-external.json") ;;
   */v1/secrets-external/data/ai/saas/cursor) resp=$(cat "$STUB_DIR/cursor-external.json") ;;
   */v1/github-agents/token)
     if [ -n "${STUB_MINT_FAIL:-}" ]; then

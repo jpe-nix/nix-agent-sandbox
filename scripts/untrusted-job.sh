@@ -4,6 +4,7 @@ export LC_ALL=C
 submitted=0
 json_mode=${UNTRUSTED_JOB_JSON:-${ZCODE_JOB_JSON:-0}}
 wait_default=${UNTRUSTED_JOB_WAIT:-${ZCODE_JOB_WAIT:-240}}
+fallback_tool_default=${UNTRUSTED_JOB_FALLBACK_TOOL-${ZCODE_JOB_FALLBACK_TOOL-qwen-code}}
 ssh_bin=${UNTRUSTED_JOB_SSH:-${ZCODE_JOB_SSH:-}}
 
 if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
@@ -12,10 +13,11 @@ if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
     '       untrusted-job continue <job-id> <message>' \
     '       untrusted-job status|result|cancel <job-id>' \
     '       untrusted-job result <job-id> --output FILE  (also writes the output text to FILE)' \
-    '       untrusted-job repos' \
+    '       untrusted-job live|repos' \
     'start and continue wait up to UNTRUSTED_JOB_WAIT seconds (default 240, range 1..290).' \
     'Set UNTRUSTED_JOB_JSON=1 for the original immediate JSON response.' \
-    'tools: opencode-qwencloud (default), opencode-qwen, opencode, opencode-local, qwen-code-qwencloud, qwen-code, qwen-code-local, cursor-agent, claude-router'
+    'A rate-limited zcode job (exit 76) retries once with UNTRUSTED_JOB_FALLBACK_TOOL (default qwen-code; empty disables).' \
+    'tools: opencode-qwencloud (default), zcode, opencode, opencode-local, opencode-qwen, cursor-agent, qwen-code-qwencloud, qwen-code, qwen-code-local, claude-router'
   exit 0
 fi
 
@@ -33,7 +35,7 @@ fail() {
 # suite fails when the two lists differ.
 tool_allowed() {
   case "$1" in
-    opencode | opencode-local | opencode-qwencloud | opencode-qwen | cursor-agent | qwen-code-qwencloud | qwen-code | qwen-code-local | claude-router) ;;
+    zcode | opencode | opencode-local | opencode-qwencloud | opencode-qwen | cursor-agent | qwen-code-qwencloud | qwen-code | qwen-code-local | claude-router) ;;
     *) return 1 ;;
   esac
 }
@@ -110,7 +112,8 @@ if [ -z "$config_path" ]; then
 fi
 config=$(jq -ces 'select(length == 1) | .[0] | select(type == "object" and
   (.sshHost | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]*$")) and
-  (.allowedRepos | type == "array" and length > 0 and all(.[]; type == "string")))' \
+  (.allowedRepos | type == "array" and length > 0 and all(.[]; type == "string")) and
+  (.liveUrl == null or (.liveUrl | type == "string" and test("^https://[^\\s]+$"))))' \
   "$config_path" 2>/dev/null) || fail "Missing or invalid untrusted-job configuration"
 while IFS= read -r repo; do
   valid_allowed_repo "$repo" || fail "Invalid approved repository list"
@@ -170,7 +173,7 @@ request() {
   jq -e --arg id "$id" '(.job | type == "string" and test("^j-[0-9a-f]{16}$")) and
     ($id == "" or .job == $id) and (.tool | type == "string") and
     (.repo | type == "string") and
-    (.state | IN("starting", "running", "cancelling", "succeeded", "patch-ready", "no-change", "failed", "cancelled", "timeout", "stalled", "no_start", "backstop")) and
+    (.state | IN("starting", "running", "cancelling", "retrying", "succeeded", "patch-ready", "no-change", "failed", "cancelled", "timeout", "stalled", "no_start", "backstop")) and
     (.output == null or (.output | type == "string")) and
     (.reason == null or (.reason | type == "string")) and
     (.duration | type == "number" and . >= 0 and floor == .) and
@@ -180,7 +183,9 @@ request() {
   repo=$(jq -r '.repo' <<<"$response")
   allowed_repo "$repo" || fail "Dispatcher repository is not approved" 1
   if [ "$request_verb" = start ]; then
-    [ "$returned_tool" = "$requested_tool" ] || fail "Dispatcher returned a different tool" 1
+    [ "$returned_tool" = "$requested_tool" ] ||
+      { [ "$requested_tool" = zcode ] && jq -e '.fallback_from == "zcode"' <<<"$response" >/dev/null; } ||
+      fail "Dispatcher returned a different tool" 1
     [ "${repo,,}" = "${requested_repo,,}" ] ||
       fail "Dispatcher returned a different repository" 1
   fi
@@ -191,7 +196,7 @@ request() {
       fail "Invalid dispatcher PR URL" 1
   fi
   response=$(jq -c '{job, tool, repo, trust_profile: (.trust_profile // ""), state, pr, duration, runs, reason,
-    output: (.output // "")}' <<<"$response")
+    fallback_from: (.fallback_from // null), output: (.output // "")}' <<<"$response")
   if [ "$rc" -ne 0 ]; then
     if [ "$json_mode" != 1 ] && { [ "$verb" = start ] || [ "$verb" = continue ]; }; then
       id=$(jq -r '.job' <<<"$response")
@@ -219,12 +224,15 @@ case "$verb" in
     fi
     [ $# -eq 2 ] || fail "usage: untrusted-job start [--tool <tool>] [--profile trusted-local] <owner/repo> <prompt>"
     tool_allowed "$requested_tool" || fail "Unsupported tool"
+    fallback_tool=$fallback_tool_default
+    [ -z "$fallback_tool" ] || tool_allowed "$fallback_tool" || fail "Unsupported UNTRUSTED_JOB_FALLBACK_TOOL"
     if [ -n "$requested_profile" ] && ! local_tool "$requested_tool"; then
       fail "trusted-local profile requires a -local tool"
     fi
     allowed_repo "$1" || fail "Repository is not approved for untrusted jobs"
     valid_text "$2" || fail "Invalid prompt"
     requested_repo="$1"
+    start_prompt="$2"
     requested_model=""
     if qwen_cloud_tool "$requested_tool" && valid_model_alias "${AGENT_MODEL:-}"; then
       requested_model=$AGENT_MODEL
@@ -272,6 +280,7 @@ case "$verb" in
       jq -e '.state | IN("succeeded", "patch-ready", "no-change", "failed", "cancelled", "timeout", "stalled", "no_start", "backstop")' \
         <<<"$response" >/dev/null || fail "Job has no terminal result" 1
       response=$(jq -c '. + {result: (["job: " + .job, "tool: " + .tool,
+        (if .fallback_from == null then empty else "fallback_from: " + .fallback_from end),
         "repo: " + .repo, "state: " + .state,
         "pr: " + (if .pr == "" then "none" else .pr end),
         "duration: " + (.duration | tostring) + "s",
@@ -286,16 +295,23 @@ case "$verb" in
       fi
     fi
     ;;
+  live)
+    [ $# -eq 0 ] || fail "usage: untrusted-job live"
+    jq -e '.liveUrl != null' <<<"$config" >/dev/null || fail "untrusted-job live needs liveUrl in the configuration"
+    jq -c '{url: .liveUrl, surface: "zcode-web-server"}' <<<"$config"
+    exit 0
+    ;;
   repos)
     [ $# -eq 0 ] || fail "usage: untrusted-job repos"
     jq -c '{repos: .allowedRepos}' <<<"$config"
     exit 0
     ;;
-  *) fail "usage: untrusted-job start|continue|status|result|cancel|repos" ;;
+  *) fail "usage: untrusted-job start|continue|status|result|cancel|live|repos" ;;
 esac
 if { [ "$verb" = start ] || [ "$verb" = continue ]; } && [ "$json_mode" != 1 ]; then
   id=$(jq -r '.job' <<<"$response")
   submitted=1
+  fallback_done=0
   wait_seconds=$wait_default
   [[ $wait_seconds =~ ^[0-9]{1,6}$ ]] || wait_seconds=240
   wait_seconds=$((10#$wait_seconds))
@@ -317,9 +333,25 @@ if { [ "$verb" = start ] || [ "$verb" = continue ]; } && [ "$json_mode" != 1 ]; 
       patch-ready)
         printf 'PATCH_READY|%s|no-pr\n' "$id"
         exit 0 ;;
+      retrying)
+        ;;
       no-change | failed | cancelled | timeout | stalled | no_start | backstop)
         reason=$(jq -r '.reason // empty' <<<"$response")
-        fail "${reason:-$state}" 1
+        if [ "$verb" = start ] && [ "$requested_tool" = zcode ] &&
+          [ "$state" = failed ] && [ "$reason" = "exit 76" ] &&
+          [ "$fallback_done" = 0 ] && [ -n "$fallback_tool" ] &&
+          jq -e '.fallback_from == null' <<<"$response" >/dev/null; then
+          fallback_done=1
+          old_id=$id
+          requested_tool=$fallback_tool
+          id=""
+          request "start $requested_tool $requested_repo $start_prompt"
+          id=$(jq -r '.job' <<<"$response")
+          printf 'untrusted-job: zcode rate-limited (exit 76) on %s; retrying with %s as %s\n' \
+            "$old_id" "$requested_tool" "$id" >&2
+        else
+          fail "${reason:-$state}" 1
+        fi
         ;;
     esac
     remaining=$((deadline - SECONDS))

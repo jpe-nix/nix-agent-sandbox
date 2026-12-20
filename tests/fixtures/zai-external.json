@@ -1,0 +1,8 @@
+{
+  "data": {
+    "data": {
+      "ZAI_API_KEY": "zai-secret-value",
+      "ZAI_MODEL": "fixture-zai-model"
+    }
+  }
+}

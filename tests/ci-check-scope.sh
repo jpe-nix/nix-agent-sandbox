@@ -29,6 +29,8 @@ expect $'image=false\ntargets=sandbox-contract' pull_request refs/pull/1/merge n
 expect $'image=false\ntargets=untrusted-job-module' pull_request refs/pull/1/merge nix/zcode-job-module.nix
 expect $'image=false\ntargets=untrusted-job-module' pull_request refs/pull/1/merge nix/untrusted-job-module.nix
 expect $'image=false\ntargets=ci-resolver' pull_request refs/pull/1/merge scripts/ci-resolver.py tests/test_ci_resolver.py
+expect $'image=false\ntargets=untrusted-job' pull_request refs/pull/1/merge scripts/zcode-model.mjs tests/zcode-web-model.test.mjs
+expect $'image=false\ntargets=untrusted-job' pull_request refs/pull/1/merge scripts/zcode-web-task.mjs scripts/zcode-web-supervisor.mjs
 expect $'image=false\ntargets=untrusted-job' pull_request refs/pull/1/merge scripts/untrusted-job.sh tests/untrusted-job.bats
 expect $'image=false\ntargets=untrusted-job' pull_request refs/pull/1/merge nix/zcode-job.nix scripts/zcode-job.sh tests/zcode-job.bats
 expect $'image=true\ntargets=agent-cli,agent-dispatch,agent-cli-spool,ci-resolver,untrusted-job,untrusted-job-module,sandbox-contract,agent-image' pull_request refs/pull/1/merge flake.nix
