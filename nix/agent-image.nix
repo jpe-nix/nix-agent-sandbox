@@ -137,6 +137,12 @@ let
     "etc/openbao-agent/write-qwen.hcl" =
       lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
         (builtins.readFile ../templates/bao-agent/write-qwen.hcl);
+    "etc/openbao-agent/read-cursor.hcl" =
+      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
+        (builtins.readFile ../templates/bao-agent/read-cursor.hcl);
+    "etc/openbao-agent/write-cursor.hcl" =
+      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
+        (builtins.readFile ../templates/bao-agent/write-cursor.hcl);
     "etc/openbao-agent/templates/router-key.ctmpl" =
       builtins.readFile ../templates/bao-agent/router-key.ctmpl;
     "etc/openbao-agent/templates/vikunja-token.ctmpl" =

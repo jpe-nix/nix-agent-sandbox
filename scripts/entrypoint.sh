@@ -281,6 +281,7 @@ if [ "${openbao_child}" != 1 ] && \
   case "${AGENT_TOOL}" in
     opencode | opencode-local | opencode-qwen | opencode-qwencloud | claude-router) openbao_agent_config="${openbao_agent_config%.hcl}-opencode.hcl" ;;
     qwen-code | qwen-code-qwencloud | qwen-code-local) openbao_agent_config="${openbao_agent_config%.hcl}-qwen.hcl" ;;
+    cursor-agent) openbao_agent_config="${openbao_agent_config%.hcl}-cursor.hcl" ;;
     *)
       if [ "${tracker_access}" = false ]; then
         openbao_agent_config="${openbao_agent_config%.hcl}-public.hcl"

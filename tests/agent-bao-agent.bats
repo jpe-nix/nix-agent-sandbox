@@ -119,7 +119,7 @@ SH
   local home="$BATS_TEST_TMPDIR/public-home" tools="$BATS_TEST_TMPDIR/public-bin"
   local auth_dir="$BATS_TEST_TMPDIR/public-auth" mode expected_config
   mkdir -p "$home" "$tools" "$auth_dir"
-  printf '%s\n' '{"cursor-agent":{"env":[],"trackerAccess":false,"ttyLogin":true}}' \
+  printf '%s\n' '{"codex":{"env":[],"trackerAccess":false}}' \
     >"$home/.agent-profiles.json"
   bash_stub "$tools/id" <<'SH'
 echo 1000
@@ -135,6 +135,37 @@ SH
       expected_config=write-public
     fi
     run env -i PATH="$tools:$PATH" HOME="$home" AGENT_SANDBOX=1 AGENT_DISPATCHED_JOB=1 \
+      AGENT_TOOL=codex AGENT_PROFILE=codex AGENT_MODE="$mode" AGENT_PROMPT='Inspect the repository' \
+      BAO_ADDR=https://bao.test SANDBOX_ROLE_ID=role-id-test \
+      SANDBOX_WRAPPED_SECRET_ID=wrapped-secret-id-test AGENT_OPENBAO_AUTH_DIR="$auth_dir" \
+      EXPECTED_CONFIG="$expected_config" AGENT_REPO=example/repo AGENT_BRANCH=task \
+      AGENT_EXPECTED_SHA=0000000000000000000000000000000000000000 \
+      bash -euo pipefail "$ENTRYPOINT"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "entrypoint selects Cursor configs for start and fix jobs" {
+  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
+  local home="$BATS_TEST_TMPDIR/cursor-home" tools="$BATS_TEST_TMPDIR/cursor-bin"
+  local auth_dir="$BATS_TEST_TMPDIR/cursor-auth" mode expected_config
+  mkdir -p "$home" "$tools" "$auth_dir"
+  printf '%s\n' '{"cursor-agent":{"env":[],"trackerAccess":false}}' \
+    >"$home/.agent-profiles.json"
+  bash_stub "$tools/id" <<'SH'
+echo 1000
+SH
+  bash_stub "$tools/bao" <<'SH'
+test "$1" = agent
+test "$2" = "-config=/etc/openbao-agent/${EXPECTED_CONFIG}.hcl"
+SH
+  for mode in start fix; do
+    if [ "$mode" = fix ]; then
+      expected_config=read-cursor
+    else
+      expected_config=write-cursor
+    fi
+    run env -i PATH="$tools:$PATH" HOME="$home" AGENT_SANDBOX=1 AGENT_DISPATCHED_JOB=1 \
       AGENT_TOOL=cursor-agent AGENT_PROFILE=cursor-agent AGENT_MODE="$mode" AGENT_PROMPT='Inspect the repository' \
       BAO_ADDR=https://bao.test SANDBOX_ROLE_ID=role-id-test \
       SANDBOX_WRAPPED_SECRET_ID=wrapped-secret-id-test AGENT_OPENBAO_AUTH_DIR="$auth_dir" \
@@ -143,6 +174,29 @@ SH
       bash -euo pipefail "$ENTRYPOINT"
     [ "$status" -eq 0 ]
   done
+  [ ! -e "$auth_dir/role-id" ]
+  [ ! -e "$auth_dir/wrapped-secret-id" ]
+}
+
+@test "every Agent config uses a wrapping role the dispatcher can mint" {
+  local hcl role
+  for hcl in templates/bao-agent/*.hcl; do
+    [ "$(grep -Ec '^[[:space:]]*secret_id_response_wrapping_path[[:space:]]*=' "$hcl")" -eq 1 ] || {
+      echo "expected one wrapping path: $hcl" >&2
+      false
+    }
+    role=$(sed -nE 's/^[[:space:]]*secret_id_response_wrapping_path[[:space:]]*=[[:space:]]*"auth\/approle\/role\/([^/]+)\/secret-id"[[:space:]]*$/\1/p' "$hcl")
+    case "$role" in
+      sandbox-agent-write | sandbox-agent-read | sandbox-opencode-write | sandbox-opencode-read | \
+        sandbox-cursor-write | sandbox-cursor-read) ;;
+      *)
+        echo "wrapping role is not minted by the dispatcher: $hcl ($role)" >&2
+        false
+        ;;
+    esac
+  done
+  [ "$(sed -nE 's/^[[:space:]]*secret_id_response_wrapping_path[[:space:]]*=[[:space:]]*"auth\/approle\/role\/([^/]+)\/secret-id"[[:space:]]*$/\1/p' templates/bao-agent/write-cursor.hcl)" = sandbox-cursor-write ]
+  [ "$(sed -nE 's/^[[:space:]]*secret_id_response_wrapping_path[[:space:]]*=[[:space:]]*"auth\/approle\/role\/([^/]+)\/secret-id"[[:space:]]*$/\1/p' templates/bao-agent/read-cursor.hcl)" = sandbox-cursor-read ]
 }
 
 @test "entrypoint refuses a malformed trackerAccess value" {
