@@ -1934,6 +1934,22 @@ SH
   assert_opencode_model "$home" go-mimo-flash
 }
 
+@test "a fallback tool starts its own run branch in the reused clone" {
+  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
+  local home="$BATS_TEST_TMPDIR/fallback-home" tools="$BATS_TEST_TMPDIR/fallback-tools" repo
+  prepare_opencode_entrypoint "$home" "$tools"
+  repo="$home/work/repo"
+  git init -q -b main "$repo"
+  git -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "test: base"
+  git -C "$repo" switch -q -c agent/zcode/run-opencode-test
+  run --separate-stderr env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" \
+    STUB_ROUTER_MODELS='["go-mimo-flash"]' STUB_ROUTER_HTTP_STATUS=200 STUB_ROUTER_RESPONSE= \
+    STUB_ROUTER_CURL_FAIL= AGENT_SANDBOX=1 AGENT_TOOL=opencode AGENT_RUN_ID=run-opencode-test \
+    AGENT_REPO=owner/repo AGENT_PROMPT='opencode prompt' bash -euo pipefail "$ENTRYPOINT"
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$repo" branch --show-current)" = agent/opencode/run-opencode-test ]
+}
+
 @test "OpenCode excludes uppercase GLM from router-listed Go models" {
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home="$BATS_TEST_TMPDIR/opencode-uppercase-glm-home" tools="$BATS_TEST_TMPDIR/opencode-uppercase-glm-tools"

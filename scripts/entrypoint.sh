@@ -471,9 +471,15 @@ if [ -n "${AGENT_REPO:-}" ]; then
     base="${AGENT_EXPECTED_SHA}"
   elif [ -d repo/.git ]; then
     branch="agent/${AGENT_TOOL}/${AGENT_RUN_ID}"
-    # A continued run (agent-dispatch `continue`) reuses its workspace clone.
+    # A continued run (agent-dispatch `continue`) reuses its workspace clone
+    # and run branch. A fallback tool reuses the first tool's clone and starts
+    # its own run branch from that clone's HEAD.
     cd repo || exit
-    git checkout "${branch}"
+    if git show-ref --verify --quiet "refs/heads/${branch}"; then
+      git checkout "${branch}"
+    else
+      git checkout --no-track -b "${branch}"
+    fi
   else
     branch="agent/${AGENT_TOOL}/${AGENT_RUN_ID}"
     gh repo clone "${AGENT_REPO}" repo -- --depth 50
