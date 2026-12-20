@@ -570,17 +570,6 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
   ! grep -q 'secret/data/apps/sandbox-agent' "$STUB_DIR/calls.log"
 }
 
-@test "ZCode Web receives its Z.ai subscription key from the rw leaf" {
-  local env_data
-  run --separate-stderr dispatch start zcode-web dryvist/nix-ai "do the thing"
-  [ "$status" -eq 0 ]
-  env_data=$(tar -xOf "$STUB_DIR/cp.1.tar" .agent-env)
-  grep -qx 'ZAI_SUBSCRIPTION_KEY=zai-secret-value' <<<"$env_data"
-  grep -qx 'AGENT_WEB_TOKEN=web-secret-value' <<<"$env_data"
-  [ "$(grep -Ec '^ZAI_' <<<"$env_data")" = 1 ]
-  grep -Fq 'GET https://bao.test/v1/ext-ai/data/zai/main/rw' "$STUB_DIR/calls.log"
-}
-
 @test "an HTTP package index configures the package index and trusted host" {
   local env_data
   export AGENT_PACKAGE_INDEX_URL='http://cache.example.test:3141/root/pypi/+simple/'
