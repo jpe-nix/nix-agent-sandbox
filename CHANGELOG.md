@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.36.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.35.0...v1.36.0) (2026-12-20)
+
+
+### Features
+
+* **untrusted-job:** restore the zcode and zcode-web tools ([#304](https://github.com/jpe-nix/nix-agent-sandbox/issues/304)) ([8c18168](https://github.com/jpe-nix/nix-agent-sandbox/commit/8c181689f60ab890765f524ea77a37798b7384ef))
+
 ## [1.35.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.34.0...v1.35.0) (2026-12-20)
 
 
