@@ -6,6 +6,7 @@ ref=${2:?git ref required}
 shift 2
 
 image=false
+# Each target names a flake check, checks.<system>.<target>.
 targets=()
 
 add_target() {
