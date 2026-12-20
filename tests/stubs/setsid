@@ -10,6 +10,14 @@ set -euo pipefail
 } >>"$STUB_DIR/argv.log"
 
 [ "$1" != -f ] || shift
+if [ "${2:-}" = __start_watch ]; then
+  if [ -n "${STUB_NO_WAITER:-}" ]; then
+    cat >/dev/null
+    exit 0
+  fi
+  "$@" <&0 >/dev/null 2>&1 &
+  exit 0
+fi
 if [ -n "${STUB_NO_WAITER:-}" ]; then
   cat >/dev/null
   if [ "${2:-}" = __job ]; then

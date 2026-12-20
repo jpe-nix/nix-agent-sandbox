@@ -170,7 +170,7 @@ request() {
   jq -e --arg id "$id" '(.job | type == "string" and test("^j-[0-9a-f]{16}$")) and
     ($id == "" or .job == $id) and (.tool | type == "string") and
     (.repo | type == "string") and
-    (.state | IN("starting", "running", "cancelling", "succeeded", "patch-ready", "failed", "cancelled", "timeout")) and
+    (.state | IN("starting", "running", "cancelling", "succeeded", "patch-ready", "no-change", "failed", "cancelled", "timeout", "stalled", "no_start", "backstop")) and
     (.output == null or (.output | type == "string")) and
     (.reason == null or (.reason | type == "string")) and
     (.duration | type == "number" and . >= 0 and floor == .) and
@@ -269,7 +269,7 @@ case "$verb" in
     fi
     if [ "$verb" = cancel ]; then request "cancel $id"; fi
     if [ "$verb" = result ]; then
-      jq -e '.state | IN("succeeded", "patch-ready", "failed", "cancelled", "timeout")' \
+      jq -e '.state | IN("succeeded", "patch-ready", "no-change", "failed", "cancelled", "timeout", "stalled", "no_start", "backstop")' \
         <<<"$response" >/dev/null || fail "Job has no terminal result" 1
       response=$(jq -c '. + {result: (["job: " + .job, "tool: " + .tool,
         "repo: " + .repo, "state: " + .state,
@@ -317,7 +317,7 @@ if { [ "$verb" = start ] || [ "$verb" = continue ]; } && [ "$json_mode" != 1 ]; 
       patch-ready)
         printf 'PATCH_READY|%s|no-pr\n' "$id"
         exit 0 ;;
-      failed | cancelled | timeout)
+      no-change | failed | cancelled | timeout | stalled | no_start | backstop)
         reason=$(jq -r '.reason // empty' <<<"$response")
         fail "${reason:-$state}" 1
         ;;

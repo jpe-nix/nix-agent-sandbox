@@ -19,6 +19,7 @@ SECRETS=(role-id-value secret-id-value unsupported-secret-value
 setup() {
   export BATS_TEST_DIRNAME
   : "${AGENT_DISPATCH_BIN:?set AGENT_DISPATCH_BIN to the agent-dispatch bin dir}"
+  unset -f date timeout sleep 2>/dev/null || true
   export STUB_DIR="$BATS_TEST_TMPDIR/stub"
   mkdir -p "$STUB_DIR"
   export BAO_BIN="$BATS_TEST_DIRNAME/stubs/bao"
@@ -36,7 +37,8 @@ setup() {
     STUB_PROPERTY_VALUE STUB_PROPERTY_MISSING \
     STUB_PROPERTY_HTTP_ERROR STUB_PROPERTY_INVALID_JSON STUB_ROUTER_CURL_FAIL \
     STUB_ROUTER_HTTP_STATUS STUB_ROUTER_MODELS STUB_ROUTER_RESPONSE STUB_LOGIN_ERROR \
-    STUB_REPO_PRIVATE AGENT_PRIVATE_REPO_ALLOWLIST AGENT_MODEL AGENT_PACKAGE_INDEX_URL
+    STUB_REPO_PRIVATE STUB_WORK_DIFF STUB_WORK_FAIL STUB_FAKE_CLOCK STUB_TIME_STEP STUB_LOG_EVERY_WAIT \
+    AGENT_PRIVATE_REPO_ALLOWLIST AGENT_MODEL AGENT_PACKAGE_INDEX_URL
   export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
   export AGENT_DISPATCH_STATE_DIR="$BATS_TEST_TMPDIR/state"
   export AGENT_SPOOL_DIR="$BATS_TEST_TMPDIR/spool"
@@ -151,6 +153,29 @@ SH
 
 # create_args <n>: the n-th `docker create` argument list, into $a.
 create_args() { mapfile -t a <"$STUB_DIR/create.$1"; }
+
+fake_dispatch_clock() {
+  printf '0\n' >"$STUB_DIR/clock"
+  date() {
+    if [ "$#" -eq 1 ] && [ "$1" = +%s ]; then
+      local now
+      now=$(cat "$STUB_DIR/clock")
+      printf '%s\n' "$now"
+    else
+      command date "$@"
+    fi
+  }
+  timeout() {
+    if [ "$#" -ge 3 ] && [ "${STUB_FAKE_CLOCK:-}" = 1 ] && [ "$2" = docker ] && [ "$3" = wait ]; then
+      shift
+      "$@"
+    else
+      command timeout "$@"
+    fi
+  }
+  export -f date timeout
+  export STUB_FAKE_CLOCK=1 STUB_TIME_STEP=300
+}
 
 has_pair() {
   local i
@@ -1191,7 +1216,83 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   grep -qx "docker kill cid0123" "$STUB_DIR/argv.log"
 }
 
-@test "refresh settles a container that was created but never started once past the launch cutoff" {
+@test "a no_start marker after create prevents start and revokes launch credentials" {
+  local id watcher job_dir feeder_pid
+  mkfifo "$STUB_DIR/worktree-fingerprint"
+  export STUB_WORK_DIFF="$STUB_DIR/worktree-fingerprint"
+  (
+    start_feeder() {
+      (
+        while :; do printf '%s\n' 'fingerprint' >"$STUB_WORK_DIFF" || break; done
+      ) &
+      printf '%s\n' "$!" >"$STUB_DIR/work-diff-feeder.pid"
+    }
+
+    i=0
+    found=0
+    for ((i = 0; i < 500; i++)); do
+      if grep -q '^docker run ' "$STUB_DIR/argv.log"; then
+        found=1
+        break
+      fi
+      sleep 0.01
+    done
+    if [ "$found" -eq 0 ]; then
+      start_feeder
+      exit 1
+    fi
+    for job_dir in "$AGENT_DISPATCH_STATE_DIR"/j-*; do
+      [ -d "$job_dir/runs/1" ] || continue
+      : >"$job_dir/runs/1/no_start"
+      start_feeder
+      exit 0
+    done
+    start_feeder
+    exit 1
+  ) &
+  watcher=$!
+
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
+  feeder_pid=$(cat "$STUB_DIR/work-diff-feeder.pid")
+  kill "$feeder_pid" 2>/dev/null || true
+  rm -f "$STUB_WORK_DIFF"
+  wait "$watcher"
+  id=$(jq -r .job <<<"$output")
+  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/state")" = no_start ]
+  [ "$(line_of 'docker create')" -lt "$(line_of 'docker run')" ]
+  run ! grep -q '^docker start' "$STUB_DIR/argv.log"
+  grep -qx 'docker kill cid0123' "$STUB_DIR/argv.log"
+  grep -qx 'docker rm -f cid0123' "$STUB_DIR/argv.log"
+  grep -q 'POST https://bao.test/v1/auth/token/revoke-self token=s.tok1' "$STUB_DIR/calls.log"
+  grep -q 'POST https://bao.test/v1/sys/wrapping/revoke token=sandbox-agent-wrapped-id-value' \
+    "$STUB_DIR/calls.log"
+}
+
+@test "the start watchdog ends a job with no start record after 60 seconds" {
+  local id=j-0123456789abcdef rdir
+  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
+  mkdir -p "$rdir"
+  printf '{"job":"%s","tool":"qwen-code","repo":"dryvist/nix-ai","tty":false}\n' "$id" \
+    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
+  echo 0 >"$rdir/started"
+  fake_dispatch_clock
+  sleep() {
+    local now
+    now=$(cat "$STUB_DIR/clock")
+    printf '%s\n' "$((now + $1))" >"$STUB_DIR/clock"
+  }
+  export -f sleep
+
+  run --separate-stderr dispatch __start_watch "$id" 1
+  [ "$status" -eq 0 ]
+  [ "$(cat "$rdir/state")" = no_start ]
+  [ "$(cat "$rdir/ended")" -eq 60 ]
+  jq -se 'length == 1 and .[0].phase == "end" and .[0].outcome == "no_start" and
+    .[0].reason == "no start record within 60 seconds"' \
+    "$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+}
+
+@test "refresh settles a job with no start record as no_start" {
   local id=j-0123456789abcdef rdir
   rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/2"
   mkdir -p "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/final" "$rdir"
@@ -1206,11 +1307,13 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   [ "$(jq -c .settled <<<"$output")" = "[]" ]
   [ "$(cat "$rdir/state")" = starting ]
 
-  echo $(($(date +%s) - 700)) >"$rdir/started"
+  echo $(($(date +%s) - 61)) >"$rdir/started"
   run --separate-stderr dispatch refresh
   [ "$(jq -c .settled <<<"$output")" = "[\"$id\"]" ]
-  [ "$(cat "$rdir/state")" = failed ]
-  [ "$(cat "$rdir/reason")" = "launch interrupted" ]
+  [ "$(cat "$rdir/state")" = no_start ]
+  jq -se 'length == 1 and .[0].phase == "end" and .[0].outcome == "no_start" and
+    .[0].reason == "no start record within 60 seconds"' \
+    "$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
   grep -qx "docker rm -f cid0123" "$STUB_DIR/argv.log"
 }
 
@@ -1276,15 +1379,58 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   [ "$(line_of 'revoke-self token=s.tok1')" -gt "$(line_of 'docker kill')" ]
 }
 
-@test "AGENT_TIMEOUT ends the run as a timeout before the token needs renewal" {
+@test "new container log bytes keep a job running past three check-ins" {
   local id
-  export AGENT_TIMEOUT=1 STUB_WAIT_CALLS=99
+  fake_dispatch_clock
+  : >"$STUB_DIR/container.log"
+  export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_LOG_EVERY_WAIT=1
+  export STUB_LEASE=0 STUB_WAIT_CALLS=6
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  [ "$(run_state "$output")" = succeeded ]
+  jq -se --arg id "$id" 'map(select(.event == "checkin")) as $checks |
+    ($checks | length) >= 4 and
+    ([$checks[] | select(.progress == true)] | length) >= 3 and
+    all($checks[]; .job == $id and .tool == "qwen-code" and .repo == "dryvist/nix-ai" and
+      (.elapsed_s | type == "number") and (.progress | type == "boolean") and
+      (.evidence | type == "array") and (.empty_checks | type == "number") and
+      (if .progress then .empty_checks == 0 else .empty_checks == 1 end))' \
+    "$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+}
+
+@test "three empty check-ins end a job as stalled" {
+  local id
+  fake_dispatch_clock
+  export STUB_LEASE=0 STUB_WAIT_CALLS=99
+  run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  [ "$(run_state "$output")" = stalled ]
+  jq -se 'map(select(.event == "checkin")) as $checks |
+    ($checks | length) == 3 and
+    all($checks[]; .progress == false) and
+    ([$checks[].empty_checks] == [1, 2, 3]) and
+    (map(select(.phase == "end")) | .[0].outcome) == "stalled"' \
+    "$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  grep -qx 'docker kill cid0123' "$STUB_DIR/argv.log"
+}
+
+@test "a progressing job reaches the four-hour backstop" {
+  local id rdir
+  fake_dispatch_clock
+  printf 'initial progress\n' >"$STUB_DIR/container.log"
+  export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_LOG_EVERY_WAIT=1
+  export STUB_LEASE=0 STUB_WAIT_CALLS=99
   run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"
   id=$(jq -r .job <<<"$output")
-  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/budget")" = 1 ]
-  [ "$(run_state "$output")" = timeout ]
-  [ "$(renewals)" -eq 0 ]
-  [ "$(line_of 'revoke-self token=s.tok1')" -gt "$(line_of 'docker kill')" ]
+  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
+  [ "$(cat "$rdir/backstop_seconds")" = 14400 ]
+  [ "$(run_state "$output")" = backstop ]
+  jq -se 'map(select(.event == "checkin")) as $checks |
+    ($checks | length) >= 3 and all($checks[]; .progress == true and .empty_checks == 0) and
+    (map(select(.phase == "end")) | .[0].outcome) == "backstop"' \
+    "$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
 }
 
 @test "finalize saves the redacted last 200 container log lines before removal" {

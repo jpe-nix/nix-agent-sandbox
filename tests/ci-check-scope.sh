@@ -24,6 +24,7 @@ expect $'image=true\ntargets=agent-image' pull_request refs/pull/1/merge tests/a
 expect $'image=true\ntargets=agent-image' pull_request refs/pull/1/merge nix/zammad-mcp.nix
 expect $'image=true\ntargets=agent-image' pull_request refs/pull/1/merge scripts/zammad-mcp.sh
 expect $'image=false\ntargets=agent-dispatch' pull_request refs/pull/1/merge tests/agent-bao-agent.bats templates/bao-agent/read.hcl
+expect $'image=false\ntargets=agent-cli,agent-cli-spool,agent-dispatch' pull_request refs/pull/1/merge nix/hardening.nix
 expect $'image=false\ntargets=sandbox-contract' pull_request refs/pull/1/merge nix/task-profiles.nix
 expect $'image=false\ntargets=untrusted-job-module' pull_request refs/pull/1/merge nix/zcode-job-module.nix
 expect $'image=false\ntargets=untrusted-job-module' pull_request refs/pull/1/merge nix/untrusted-job-module.nix
