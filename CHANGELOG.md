@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.37.1](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.37.0...v1.37.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **entrypoint:** start the fallback tool run branch in the reused clone ([#308](https://github.com/jpe-nix/nix-agent-sandbox/issues/308)) ([0c08e4d](https://github.com/jpe-nix/nix-agent-sandbox/commit/0c08e4d18731a5f4b60854f2dc785101382cf9b7))
+
 ## [1.37.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.36.0...v1.37.0) (2026-12-20)
 
 
