@@ -1607,8 +1607,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   [ -f "$log" ]
   [ -f "$result" ]
   [ "$(wc -l <"$log" | tr -d '[:space:]')" -eq 200 ]
-  [ "$(wc -l <"$result" | tr -d '[:space:]')" -eq 60 ]
-  [ "$(sed -n '1p' "$result")" = "filler-142" ]
+  [ "$(sed -n '1p' "$result")" = "filler-2" ]
   [ "$(tail -n 1 "$result")" = "last-log-line" ]
   [ "$(jq -r .output <<<"$output")" = "$(cat "$result")" ]
   ! grep -Fxq 'excluded-first-line' "$log"

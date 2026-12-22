@@ -255,8 +255,8 @@ agent-dispatch check
   start record after 60 seconds ends as `no_start`. Progress allows a run to
   continue until the four-hour `backstop`; `timeout` remains for token lease
   expiry.
-- **Results**: dispatcher responses include the last 60 redacted container log
-  lines, keeping the final tool error available when a run fails. Each finished
+- **Results**: dispatcher responses include the last 200 redacted container log
+  lines, at most 16 KiB, keeping the final tool error available when a run fails. Each finished
   run posts a fixed six-line result (job, tool, repo, state, PR URL, duration)
   to ntfy only when `AGENT_DISPATCH_NTFY_JOBS=1`; that record contains no model
   output. The dispatcher files no tracker task for a run.
