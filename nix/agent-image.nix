@@ -229,9 +229,9 @@ let
       autoStash = true
     [push]
       autoSetupRemote = true
+    [branch]
+      autoSetupMerge = simple
     [git-town]
-      sync-feature-strategy = rebase
-      sync-perennial-strategy = rebase
       perennial-regex = ^(main|develop)$
       ship-strategy = api
     EOF
