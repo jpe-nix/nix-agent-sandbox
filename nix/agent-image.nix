@@ -111,6 +111,7 @@ let
     gnugrep
     jq
     nix
+    nodejs_24
     openbao
     ripgrep
   ]
