@@ -232,8 +232,6 @@ let
     [branch]
       autoSetupMerge = simple
     [git-town]
-      sync-feature-strategy = merge
-      sync-perennial-strategy = ff-only
       perennial-regex = ^(main|develop)$
       ship-strategy = api
     EOF
