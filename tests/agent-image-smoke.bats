@@ -30,6 +30,7 @@ setup() {
       done
       python3 -c "import pytest, yaml, jinja2"
       yq --version | grep -q "mikefarah/yq.*v4\."
+      test "$(npm config get ignore-scripts)" = true
     '
   [ "$status" -eq 0 ]
 }
