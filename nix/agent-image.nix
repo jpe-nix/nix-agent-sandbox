@@ -274,6 +274,8 @@ dockerTools.streamLayeredImage {
       "GIT_SSL_CAINFO=${cacert}/etc/ssl/certs/ca-bundle.crt"
       # nixpkgs git reads its system config from its own store path; point it at the image's.
       "GIT_CONFIG_SYSTEM=/etc/gitconfig"
+      # Packages can't run their own install scripts; npm and npx both read this.
+      "NPM_CONFIG_IGNORE_SCRIPTS=true"
       # This is the bundled provider catalog consumed alongside ZCode's
       # personal provider config (see nix-ai modules/zcode/web.nix).
       "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE=${zcodeWeb}/lib/zcode/apps/zcode-cli/packages/cli/dist/provider/zcode-builtin.json"
