@@ -1338,6 +1338,12 @@ finalize() {
     fi
   else
     state=failed
+    # ZCode ends with 1 when the provider account has no balance (code 1113).
+    if [ "$code" = 1 ] && [ -n "$cid" ] && [ "$(job_get "$id" .tool)" = zcode ] &&
+      grep -q '^ProviderBusinessError: \[1113\]' <<<"$(docker logs --tail 200 "$cid" 2>&1)"; then
+      code=76
+      echo "$code" >"$rdir/exit"
+    fi
     echo "exit ${code:-unknown}" >"$rdir/reason"
     if fallback_eligible "$id" "$run" "$code"; then state=retrying; fi
   fi

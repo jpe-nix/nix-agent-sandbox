@@ -73,7 +73,7 @@ untrusted-job cancel "$job_id"
 `FAIL|<job-id>|<reason>`. `UNTRUSTED_JOB_WAIT`
 sets the wait in seconds (default 240, clamped to 1–290); a timeout prints
 `FAIL|<job-id>|timeout` and leaves the job running. When a `zcode` job fails
-rate-limited (`exit 76`), the client retries once with
+rate-limited or without provider balance (`exit 76`), the client retries once with
 `UNTRUSTED_JOB_FALLBACK_TOOL` (default `qwen-code`) for the same repository and
 prompt, and the replacement job id appears in every later line. The server
 reports `retrying` while it starts a batch fallback, then retries the job once

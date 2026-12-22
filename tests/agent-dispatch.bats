@@ -1248,6 +1248,20 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
     "$AGENT_DISPATCH_STATE_DIR/$id/dispatch.log"
 }
 
+@test "a zcode run without provider balance retries qwen-code" {
+  local id
+  printf '%s\n' 'ProviderBusinessError: [1113][Insufficient balance or no resource package. Please recharge.][1]' \
+    >"$STUB_DIR/container.log"
+  export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log" STUB_EXIT_SEQUENCE=1,0
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  run --separate-stderr dispatch status "$id"
+  [ "$(jq -r .tool <<<"$output")" = qwen-code ]
+  [ "$(jq -r .fallback_from <<<"$output")" = zcode ]
+  [ "$(jq -r .state <<<"$output")" = succeeded ]
+}
+
 @test "a failed qwen-code fallback ends the job without a third run" {
   local id
   export STUB_EXIT_SEQUENCE=76,76 STUB_NTFY_COUNT=1
