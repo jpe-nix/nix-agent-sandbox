@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.39.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.38.0...v1.39.0) (2026-12-22)
+
+
+### Features
+
+* **image:** turn npm install scripts off ([#315](https://github.com/jpe-nix/nix-agent-sandbox/issues/315)) ([1c23913](https://github.com/jpe-nix/nix-agent-sandbox/commit/1c239137aee4c8c29f2ad8aa70d84ca1d9e24366))
+
+
+### Bug Fixes
+
+* **dispatch:** retry a zcode job without provider balance on the fallback tool ([#313](https://github.com/jpe-nix/nix-agent-sandbox/issues/313)) ([b5f973f](https://github.com/jpe-nix/nix-agent-sandbox/commit/b5f973f84267f579da768a452e8fdb6121e30daa))
+
 ## [1.38.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.37.1...v1.38.0) (2026-12-22)
 
 
