@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.38.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.37.1...v1.38.0) (2026-12-22)
+
+
+### Features
+
+* **image:** put node, npm and npx on the agent's path ([#311](https://github.com/jpe-nix/nix-agent-sandbox/issues/311)) ([4d2612f](https://github.com/jpe-nix/nix-agent-sandbox/commit/4d2612f52926c52b3471da1e12242bae02040299))
+
+
+### Bug Fixes
+
+* **agent-image:** keep synced branches free of force-pushes ([#310](https://github.com/jpe-nix/nix-agent-sandbox/issues/310)) ([96a5ffe](https://github.com/jpe-nix/nix-agent-sandbox/commit/96a5ffe864a30c43017cc22d9e113c5e6bed6adf))
+
 ## [1.37.1](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.37.0...v1.37.1) (2026-12-21)
 
 
