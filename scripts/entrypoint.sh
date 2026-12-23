@@ -332,7 +332,7 @@ if [ "${openbao_child}" != 1 ] && \
       ;;
   esac
   agent_status=0
-  AGENT_TRACKER_ACCESS="${profile_tracker}" bao agent -log-level=warn -config="${openbao_agent_config}" || agent_status=$?
+  AGENT_TRACKER_ACCESS="${profile_tracker}" bao agent -config="${openbao_agent_config}" -log-level=warn || agent_status=$?
   rm -f "${openbao_agent_dir}/role-id" "${openbao_agent_dir}/wrapped-secret-id"
   exit "${agent_status}"
 fi
