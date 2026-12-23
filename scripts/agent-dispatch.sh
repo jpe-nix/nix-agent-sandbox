@@ -1047,8 +1047,9 @@ save_work() {
   docker run --rm --network none --read-only --cap-drop ALL \
     --security-opt no-new-privileges -e GIT_OPTIONAL_LOCKS=0 \
     -v "agent-job-$id:/w:ro" --entrypoint sh "$IMAGE" -c '
-      cd /w || exit 1
-      g() { git -c safe.directory=/w -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+      # The entrypoint clones into repo/ inside the volume.
+      cd /w/repo || exit 1
+      g() { git -c safe.directory="$PWD" -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
       g rev-parse --verify -q origin/HEAD >/dev/null || exit 1
       g diff --no-ext-diff --no-textconv --binary origin/HEAD || exit 1
       g ls-files -o --exclude-standard -z |
@@ -1897,8 +1898,9 @@ worktree_fingerprint() {
   output=$(docker run --rm --network none --read-only --cap-drop ALL \
     --security-opt no-new-privileges -e GIT_OPTIONAL_LOCKS=0 \
     -v "agent-job-$id:/w:ro" --entrypoint sh "$IMAGE" -c '
-      cd /w || exit 1
-      g() { git -c safe.directory=/w -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+      # The entrypoint clones into repo/ inside the volume.
+      cd /w/repo || exit 1
+      g() { git -c safe.directory="$PWD" -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
       commit=$(g rev-parse --verify -q HEAD) || exit 1
       metadata=$(find . -path ./.git -prune -o -type f -printf "%p %m %s %T@\n") || exit 1
       files=$(find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 -r sha256sum) || exit 1

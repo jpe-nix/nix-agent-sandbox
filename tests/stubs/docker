@@ -80,6 +80,9 @@ case "$1" in
       if [ "${STUB_LOG_EVERY_WAIT:-}" = 1 ]; then
         printf 'progress %s\n' "$wait_n" >>"$STUB_DOCKER_LOG_FILE"
       fi
+      if [ -n "${STUB_WORK_DIR:-}" ]; then
+        printf 'edit %s\n' "$wait_n" >>"$STUB_WORK_DIR/repo/edited.txt"
+      fi
       exit 124
     fi
     if [ "$wait_n" -lt "${STUB_WAIT_CALLS:-1}" ]; then exec sleep 60; fi
@@ -104,6 +107,8 @@ case "$1" in
     if [[ " $* " == *" --network none "* && " $* " == *" --entrypoint sh "* ]]; then
       [[ " $* " == *" --read-only "* && " $* " =~ \ agent-job-j-[0-9a-f]+:/w:ro\  ]] || exit 125
       if [ -n "${STUB_WORK_FAIL:-}" ]; then exit 1; fi
+      # With STUB_WORK_DIR the reader's own script runs, on that directory.
+      if [ -n "${STUB_WORK_DIR:-}" ]; then exec sh -c "${!#//cd \/w/cd "$STUB_WORK_DIR"}"; fi
       cat "${STUB_WORK_DIFF:-/dev/null}"
       exit 0
     fi
