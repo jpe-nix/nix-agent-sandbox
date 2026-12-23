@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.41.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.40.1...v1.41.0) (2026-12-23)
+
+
+### Features
+
+* **agent:** qwen-code-local run j-646ea1aab66e07d6 ([918b204](https://github.com/jpe-nix/nix-agent-sandbox/commit/918b2044a0d6c0cf712250c2ac189e4fd3957ee9))
+
+
+### Bug Fixes
+
+* **dispatch:** name both exit 76 causes in the zcode retry texts ([#323](https://github.com/jpe-nix/nix-agent-sandbox/issues/323)) ([918b204](https://github.com/jpe-nix/nix-agent-sandbox/commit/918b2044a0d6c0cf712250c2ac189e4fd3957ee9))
+
 ## [1.40.1](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.40.0...v1.40.1) (2026-12-23)
 
 
