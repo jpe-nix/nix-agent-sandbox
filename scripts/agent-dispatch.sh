@@ -1427,7 +1427,7 @@ finalize() {
   esac
   if [ "$state" = retrying ]; then
     outcome=rate_limited
-    reason="zcode rate limited; retrying"
+    reason="zcode rate limited or without balance; retrying"
   fi
   launch_event "$id" end "$outcome" "${event_reason:-$reason}"
   # One line per finished run, for log collection. No model output. Written

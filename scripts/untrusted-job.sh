@@ -16,7 +16,7 @@ if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
     '       untrusted-job live|repos' \
     'start and continue wait up to UNTRUSTED_JOB_WAIT seconds (default 240, range 1..290).' \
     'Set UNTRUSTED_JOB_JSON=1 for the original immediate JSON response.' \
-    'A rate-limited zcode job (exit 76) retries once with UNTRUSTED_JOB_FALLBACK_TOOL (default qwen-code; empty disables).' \
+    'A rate-limited or without provider balance zcode job (exit 76) retries once with UNTRUSTED_JOB_FALLBACK_TOOL (default qwen-code; empty disables).' \
     'tools: opencode-qwencloud (default), zcode, opencode, opencode-local, opencode-qwen, cursor-agent, qwen-code-qwencloud, qwen-code, qwen-code-local, claude-router'
   exit 0
 fi
@@ -347,7 +347,7 @@ if { [ "$verb" = start ] || [ "$verb" = continue ]; } && [ "$json_mode" != 1 ]; 
           id=""
           request "start $requested_tool $requested_repo $start_prompt"
           id=$(jq -r '.job' <<<"$response")
-          printf 'untrusted-job: zcode rate-limited (exit 76) on %s; retrying with %s as %s\n' \
+          printf 'untrusted-job: zcode rate-limited or without provider balance (exit 76) on %s; retrying with %s as %s\n' \
             "$old_id" "$requested_tool" "$id" >&2
         else
           fail "${reason:-$state}" 1
