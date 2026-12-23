@@ -1244,6 +1244,7 @@ launch_event() {
     printf '%s\n' "$reason" | redact_log_values | jq -cn \
       --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg executor "$executor" \
       --arg tier "$model" --arg job_id "$id" --arg phase "$phase" --arg outcome "$outcome" \
+      --arg labels "${AGENT_OTEL_RESOURCE_ATTRIBUTES:-}" \
       --rawfile reason /dev/stdin '
       {event: "agent_launch", ts: $ts, source: "dispatcher", executor: $executor,
        tier: $tier, job_id: $job_id, phase: $phase, outcome: $outcome,
@@ -1251,7 +1252,10 @@ launch_event() {
          gsub("(?i)(?:authorization|host(?:name)?|ip(?:_address)?|[a-z0-9_-]*(?:key|token|secret|password|auth)[a-z0-9_-]*)[\\\"[:space:]]*[:=].*"; "<redacted>") |
          gsub("(?i)bearer[[:space:]]+[^[:space:]]+|[a-z][a-z0-9+.-]*://[^[:space:]]+|(?:[a-z0-9_-]+\\.)*[a-z0-9_-]+:[0-9]{1,5}|[a-z0-9_.-]+/[a-z0-9_./-]+"; "<redacted>") |
          gsub("(?i)\\[REDACTED\\]|gh[opsu]_[a-z0-9_-]+|github_pat_[a-z0-9_-]+|sk-[a-z0-9_-]+|[a-z0-9_-]{20,}|[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+|[a-f0-9]*:[a-f0-9:]*:[a-f0-9:]*"; "<redacted>") |
-         .[0:200])}' >>"$dir/events.jsonl"
+         .[0:200])} +
+      if $labels == "" then {} else
+        ($labels | split(",") | map(split("=") | {(.[0]): .[1]}) | add) + {"service.name": $executor}
+      end' >>"$dir/events.jsonl"
   }; then
     echo "agent-dispatch: launch event write failed" >&2
   fi
@@ -1532,6 +1536,9 @@ container_args() {
     --security-opt no-new-privileges
     --cap-drop ALL
   )
+  if [ -n "${AGENT_OTEL_RESOURCE_ATTRIBUTES:-}" ]; then
+    args+=(-e "OTEL_SERVICE_NAME=$3" -e "OTEL_RESOURCE_ATTRIBUTES=$AGENT_OTEL_RESOURCE_ATTRIBUTES")
+  fi
   if [ -n "$4" ]; then
     args+=(-e AGENT_DISPATCHED_JOB=1 -e "AGENT_REPO=$4" -v "agent-job-$1:/home/agent/work")
   else
