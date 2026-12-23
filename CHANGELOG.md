@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.40.1](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.40.0...v1.40.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **image:** bring markdownlint-cli2, awk and sed to every job ([#321](https://github.com/jpe-nix/nix-agent-sandbox/issues/321)) ([bf3cb04](https://github.com/jpe-nix/nix-agent-sandbox/commit/bf3cb047e8a3da310fe4b0de4c7228a50cfa2c23))
+
 ## [1.40.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.39.1...v1.40.0) (2026-12-23)
 
 
