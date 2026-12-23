@@ -38,7 +38,7 @@ setup() {
     STUB_PROPERTY_HTTP_ERROR STUB_PROPERTY_INVALID_JSON STUB_ROUTER_CURL_FAIL \
     STUB_ROUTER_HTTP_STATUS STUB_ROUTER_MODELS STUB_ROUTER_RESPONSE STUB_LOGIN_ERROR \
     STUB_REPO_PRIVATE STUB_WORK_DIFF STUB_WORK_FAIL STUB_FAKE_CLOCK STUB_TIME_STEP STUB_LOG_EVERY_WAIT \
-    AGENT_PRIVATE_REPO_ALLOWLIST AGENT_MODEL AGENT_PACKAGE_INDEX_URL
+    AGENT_PRIVATE_REPO_ALLOWLIST AGENT_MODEL AGENT_PACKAGE_INDEX_URL AGENT_OTEL_RESOURCE_ATTRIBUTES
   unset AGENT_DISPATCH_FALLBACK_TOOL ZCODE_JOB_FALLBACK_TOOL
   export PATH="$BATS_TEST_DIRNAME/stubs:$PATH"
   export AGENT_DISPATCH_STATE_DIR="$BATS_TEST_TMPDIR/state"
@@ -247,6 +247,18 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
     .executor == "qwen-code-qwencloud" and .tier == "qwencloud-fast" and .job_id == $id and
     .phase == "start" and .outcome == "started" and .reason == "" and
     (.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")))' "$events"
+}
+
+@test "shared labels reach the container and its launch event under the tool's name" {
+  local id
+  export STUB_NO_WAITER=1 AGENT_OTEL_RESOURCE_ATTRIBUTES='host.name=example-host,service.name=agent-sandbox'
+  run --separate-stderr dispatch start zcode dryvist/nix-ai "do the thing"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  grep -qx 'OTEL_SERVICE_NAME=zcode' "$STUB_DIR/create.1"
+  grep -qx "OTEL_RESOURCE_ATTRIBUTES=$AGENT_OTEL_RESOURCE_ATTRIBUTES" "$STUB_DIR/create.1"
+  jq -se '.[0] | .["service.name"] == "zcode" and .["host.name"] == "example-host" and .event == "agent_launch"' \
+    "$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
 }
 
 @test "ZCode jobs write the standard launch event" {

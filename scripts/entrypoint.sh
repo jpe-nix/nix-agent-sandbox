@@ -164,6 +164,11 @@ if [ -f "${HOME}/.agent-env" ]; then
     exit 64
   fi
 fi
+
+# Docker sets the hostname to the short container id.
+if [ -n "${OTEL_RESOURCE_ATTRIBUTES:-}" ]; then
+  export OTEL_RESOURCE_ATTRIBUTES="${OTEL_RESOURCE_ATTRIBUTES},container.id=${HOSTNAME}"
+fi
 if [ -f "${HOME}/.agent-prompt" ]; then
   AGENT_PROMPT="$(cat "${HOME}/.agent-prompt")"
   export AGENT_PROMPT

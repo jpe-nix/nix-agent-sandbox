@@ -341,6 +341,7 @@ passed as container arguments or mounts.
 | `AGENT_MEMORY`, `AGENT_CPUS` | As for `agent` |
 | `AGENT_PIDS_LIMIT` | As for `agent` |
 | `AGENT_TIMEOUT` | Local `agent` runs only |
+| `AGENT_OTEL_RESOURCE_ATTRIBUTES` | Optional OpenTelemetry labels for every job container and launch event; the tool's name becomes `service.name` |
 | `AGENT_PACKAGE_INDEX_URL` | Optional Python package index; sets `UV_INDEX_URL`, `PIP_INDEX_URL`, and `PIP_TRUSTED_HOST` for HTTP |
 
 Profile fields read: external profile values requested by a tool, and fields
