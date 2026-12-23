@@ -25,6 +25,9 @@
   nixfmt,
   ansible-lint,
   uv,
+  gawk,
+  gnused,
+  markdownlint-cli2,
 }:
 let
   pythonEnv = python3.withPackages (
@@ -50,18 +53,24 @@ in
     nixfmt
     python3Packages.ansible-core
     ansible-lint
+    gawk
+    gnused
+    markdownlint-cli2
   ];
 
   requiredBinaries = [
     "actionlint"
     "ansible-lint"
     "ansible-playbook"
+    "awk"
     "jq"
+    "markdownlint-cli2"
     "nixfmt"
     "pre-commit"
     "pytest"
     "python3"
     "ruff"
+    "sed"
     "shellcheck"
     "uv"
     "yamllint"
