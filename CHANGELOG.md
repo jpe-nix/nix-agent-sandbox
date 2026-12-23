@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.39.1](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.39.0...v1.39.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **dispatch:** return the whole stored log as the answer of a job ([#316](https://github.com/jpe-nix/nix-agent-sandbox/issues/316)) ([a772cdf](https://github.com/jpe-nix/nix-agent-sandbox/commit/a772cdf341f741628ec3f7961551bc7e99ca1b0a))
+
 ## [1.39.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.38.0...v1.39.0) (2026-12-22)
 
 
