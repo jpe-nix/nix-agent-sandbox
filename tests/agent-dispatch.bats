@@ -1469,6 +1469,38 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   grep -qx "docker rm -f cid0123" "$STUB_DIR/argv.log"
 }
 
+@test "refresh leaves a created container to a live manager; settles it once the manager exits" {
+  local id=j-0123456789abcdef rdir manager_pid
+  rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/2"
+  mkdir -p "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/final" "$rdir" \
+    "$AGENT_DISPATCH_STATE_DIR/$id/manager" "$AGENT_SPOOL_DIR/$id/launch"
+  printf '{"job":"%s","tool":"qwen-code","repo":"dryvist/nix-ai","tty":false}\n' "$id" \
+    >"$AGENT_DISPATCH_STATE_DIR/$id/job.json"
+  printf '%s\n' '{"phase":"start","outcome":"started"}' >"$AGENT_SPOOL_DIR/$id/launch/events.jsonl"
+  echo cid0123 >"$rdir/cid"
+  echo starting >"$rdir/state"
+  echo $(($(date +%s) - 601)) >"$rdir/started"
+  export STUB_STATUS=created
+  sleep 60 >/dev/null 2>&1 &
+  manager_pid=$!
+  printf '%s\n' "$manager_pid" >"$AGENT_DISPATCH_STATE_DIR/$id/manager/pid"
+
+  run --separate-stderr dispatch refresh
+  [ "$(jq -c .settled <<<"$output")" = "[]" ]
+  [ "$(cat "$rdir/state")" = starting ]
+  [ ! -e "$rdir/reason" ]
+  [ ! -d "$rdir/final" ]
+  run ! grep -q '^docker rm -f cid0123' "$STUB_DIR/argv.log"
+
+  kill "$manager_pid" 2>/dev/null || true
+  wait "$manager_pid" 2>/dev/null || true
+  run --separate-stderr dispatch refresh
+  [ "$(jq -c .settled <<<"$output")" = "[\"$id\"]" ]
+  [ "$(cat "$rdir/state")" = failed ]
+  [ "$(cat "$rdir/reason")" = "launch interrupted" ]
+  grep -qx "docker rm -f cid0123" "$STUB_DIR/argv.log"
+}
+
 @test "continue waits for the run state, not only the final marker" {
   local id=j-0123456789abcdef rdir state
   rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"

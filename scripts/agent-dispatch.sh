@@ -2493,6 +2493,11 @@ cmd_refresh() {
           running | restarting | paused) continue ;;
           created)
             [ "$age" -ge 600 ] || continue
+            # The manager can be alive between creating the container and starting it.
+            manager_pid=$(cat "$dir/manager/pid" 2>/dev/null || true)
+            if [[ $manager_pid =~ ^[0-9]+$ ]] && kill -0 "$manager_pid" 2>/dev/null; then
+              continue
+            fi
             echo "launch interrupted" >"$rdir/reason"
             ;;
           *) docker inspect -f '{{.State.ExitCode}}' "$cid" >"$rdir/exit" 2>/dev/null || rm -f "$rdir/exit" ;;
