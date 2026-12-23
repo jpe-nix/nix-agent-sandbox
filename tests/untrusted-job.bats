@@ -633,7 +633,7 @@ sanitized_git_env=$'GIT_TERMINAL_PROMPT=0\nGIT_ASKPASS=/bin/false\nGIT_CONFIG_GL
   run --separate-stderr client start --tool zcode dryvist/example Review
   [ "$status" -eq 0 ]
   [ "$output" = "DONE|$new_id|https://github.com/dryvist/example/pull/7" ]
-  [ "$stderr" = "untrusted-job: zcode rate-limited (exit 76) on $old_id; retrying with qwen-code as $new_id" ]
+  [ "$stderr" = "untrusted-job: zcode rate-limited or without provider balance (exit 76) on $old_id; retrying with qwen-code as $new_id" ]
   [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'start zcode dryvist/example Review\nstatus %s\nstart qwen-code dryvist/example Review\nstatus %s' "$old_id" "$new_id")" ]
 }
 
@@ -724,7 +724,7 @@ sanitized_git_env=$'GIT_TERMINAL_PROMPT=0\nGIT_ASKPASS=/bin/false\nGIT_CONFIG_GL
   run --separate-stderr client start --tool zcode dryvist/example Review
   [ "$status" -eq 1 ]
   [ "$output" = "FAIL|$new_id|exit 76" ]
-  [ "$stderr" = "untrusted-job: zcode rate-limited (exit 76) on $old_id; retrying with qwen-code as $new_id" ]
+  [ "$stderr" = "untrusted-job: zcode rate-limited or without provider balance (exit 76) on $old_id; retrying with qwen-code as $new_id" ]
   [ "$(cat "$STUB_DIR/ssh-commands")" = "$(printf 'start zcode dryvist/example Review\nstatus %s\nstart qwen-code dryvist/example Review\nstatus %s' "$old_id" "$new_id")" ]
 }
 
