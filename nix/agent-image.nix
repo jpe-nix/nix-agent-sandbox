@@ -197,9 +197,18 @@ let
       builtins.readFile ../templates/bao-agent/qwen-mcp-public.ctmpl;
   };
 
-  zcodeInstructions = writeTextDir "${lib.removePrefix "/" homeDir}/.zcode/AGENTS.md" (
-    builtins.readFile ../templates/zcode/AGENTS.md
-  );
+  # One text for every job tool, at the path where each tool looks for it.
+  jobInstructions =
+    map
+      (
+        path:
+        writeTextDir "${lib.removePrefix "/" homeDir}/${path}" (builtins.readFile ../templates/AGENTS.md)
+      )
+      [
+        ".config/opencode/AGENTS.md"
+        ".qwen/QWEN.md"
+        ".zcode/AGENTS.md"
+      ];
 
   etcFiles = runCommand "agent-etc" { } ''
     mkdir -p $out/etc
@@ -247,9 +256,9 @@ dockerTools.streamLayeredImage {
     ++ basePackages
     ++ configFiles
     ++ baoAgentFiles
+    ++ jobInstructions
     ++ [
       profilesFile
-      zcodeInstructions
       etcFiles
     ];
 
