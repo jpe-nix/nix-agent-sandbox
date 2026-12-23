@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.42.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.41.0...v1.42.0) (2026-12-23)
+
+
+### Features
+
+* **dispatch:** set the shared telemetry labels on every job ([#325](https://github.com/jpe-nix/nix-agent-sandbox/issues/325)) ([3a07cad](https://github.com/jpe-nix/nix-agent-sandbox/commit/3a07cad5bbbcdea3f14abd9a4068dcd318d3071c))
+
 ## [1.41.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.40.1...v1.41.0) (2026-12-23)
 
 
