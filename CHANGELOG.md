@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.40.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.39.1...v1.40.0) (2026-12-23)
+
+
+### Features
+
+* **agent:** qwen-code-local run j-d77f23d541cc942a ([19e1f23](https://github.com/jpe-nix/nix-agent-sandbox/commit/19e1f234da0220d50bd5c9f56509fc078e071926))
+
+
+### Bug Fixes
+
+* **dispatch:** leave a created container to its live manager on refresh ([#318](https://github.com/jpe-nix/nix-agent-sandbox/issues/318)) ([19e1f23](https://github.com/jpe-nix/nix-agent-sandbox/commit/19e1f234da0220d50bd5c9f56509fc078e071926))
+* **image:** give every job tool the same standing instructions ([#320](https://github.com/jpe-nix/nix-agent-sandbox/issues/320)) ([9b4512c](https://github.com/jpe-nix/nix-agent-sandbox/commit/9b4512c3e99ba380029b350106914504ddfffe59))
+
 ## [1.39.1](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.39.0...v1.39.1) (2026-12-23)
 
 
