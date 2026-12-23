@@ -25,7 +25,7 @@ setup() {
     -euo pipefail -c '
       # Repo-check binaries match requiredBinaries in
       # nix/agent-image-toolchain.nix. find is a core image utility.
-      for binary in actionlint ansible-lint ansible-playbook find jq nixfmt pre-commit pytest python3 ruff shellcheck yamllint yq; do
+      for binary in actionlint ansible-lint ansible-playbook awk find jq markdownlint-cli2 nixfmt pre-commit pytest python3 ruff sed shellcheck yamllint yq; do
         command -v "$binary" >/dev/null
       done
       python3 -c "import pytest, yaml, jinja2"
