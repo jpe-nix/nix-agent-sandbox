@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.44.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.43.0...v1.44.0) (2026-12-24)
+
+
+### Features
+
+* **ci-resolver:** log one line for every finished pass ([#333](https://github.com/jpe-nix/nix-agent-sandbox/issues/333)) ([62ae028](https://github.com/jpe-nix/nix-agent-sandbox/commit/62ae028b011fe924d9b4731ecaebe10eecd464bd))
+* **image:** carry the host scripts at a fixed path ([#331](https://github.com/jpe-nix/nix-agent-sandbox/issues/331)) ([b77e171](https://github.com/jpe-nix/nix-agent-sandbox/commit/b77e17158d4100e2992f64108feda19fad6c74cf))
+
 ## [1.43.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.42.1...v1.43.0) (2026-12-24)
 
 
