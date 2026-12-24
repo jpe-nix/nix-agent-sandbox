@@ -39,14 +39,27 @@ PROMPT_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
 class APIError(Exception):
-    def __init__(self, status, message=""):
+    def __init__(self, status, message="", call=""):
         super().__init__("GitHub API returned HTTP %s" % status)
         self.status = status
         self.body = message
+        self.call = call
 
 
 class WrongApp(Exception):
     """A created check run belongs to a different App than CI_RESOLVER_APP_ID."""
+
+
+def reason(error):
+    """The exception's name; for a refused GitHub request also its status, call and message."""
+    if not isinstance(error, APIError):
+        return type(error).__name__
+    try:
+        message = json.loads(error.body)["message"]
+    except (KeyError, TypeError, ValueError):
+        message = error.body
+    message = " ".join(PROMPT_CONTROLS.sub(" ", str(message)).split())[:200]
+    return " ".join(part for part in ("APIError", str(error.status), error.call, message) if part)
 
 
 class Response:
@@ -121,11 +134,11 @@ class GitHub:
                     break
                 location = response.headers.get("Location")
                 if not location:
-                    raise APIError(response.status)
+                    raise APIError(response.status, "", "%s %s" % (method, path.split("?")[0]))
                 url = urllib.parse.urljoin(url, location)
                 response = self._open(urllib.request.Request(url, headers={"Accept": "application/octet-stream"}))
         if response.status != 304 and (response.status < 200 or response.status >= 300):
-            raise APIError(response.status, response.body.decode("utf-8", "replace"))
+            raise APIError(response.status, response.body.decode("utf-8", "replace"), "%s %s" % (method, path.split("?")[0]))
         return response
 
     def json(self, method, path, body=None, headers=None, repo=None):
@@ -1021,7 +1034,7 @@ class Resolver:
             try:
                 groups.extend(self.load_groups(repo))
             except Exception as error:
-                self.log("could not inspect repository %s (%s)" % (repo, type(error).__name__))
+                self.log("could not inspect repository %s (%s)" % (repo, reason(error)))
         self.update_liveness(groups)
         for group in groups:
             try:
@@ -1030,12 +1043,12 @@ class Resolver:
                 self.log("CI_RESOLVER_APP_ID does not match the App that owns this token; halted")
                 return
             except Exception as error:
-                self.log("reconciliation failed for %s (%s)" % (group["repo"], type(error).__name__))
+                self.log("reconciliation failed for %s (%s)" % (group["repo"], reason(error)))
         for repo in repos:
             try:
                 self.merge_and_learn(repo)
             except Exception as error:
-                self.log("PR reconciliation failed for %s (%s)" % (repo, type(error).__name__))
+                self.log("PR reconciliation failed for %s (%s)" % (repo, reason(error)))
 
     def workbook_file(self, entry, recipe):
         org = self.env.get("CI_RESOLVER_ORG", "dryvist") or "dryvist"
@@ -1183,7 +1196,7 @@ def main(argv=None):
                 # A fresh Resolver per pass reloads the workbook; the client keeps its tokens.
                 Resolver(github, env=env).tick()
             except Exception as error:
-                print("ci-resolver: tick failed (%s)" % type(error).__name__, file=sys.stderr)
+                print("ci-resolver: tick failed (%s)" % reason(error), file=sys.stderr)
                 if not args.loop:
                     return 1
             if not args.loop:

@@ -888,5 +888,44 @@ class RedirectTests(unittest.TestCase):
         self.assertIsNone(seen[1].get_header("Authorization"))
 
 
+class ReasonTests(unittest.TestCase):
+    def refused(self, body):
+        def opener(request, timeout=30):
+            raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, io.BytesIO(body))
+
+        client = resolver_module.GitHub("unused", opener=opener)
+        client._tokens["owner/project"] = ("test-token", time.time() + 3600)
+        with self.assertRaises(resolver_module.APIError) as caught:
+            client.request("GET", "/repos/owner/project/pulls?state=open")
+        return resolver_module.reason(caught.exception)
+
+    def test_refused_request_names_status_call_and_message(self):
+        self.assertEqual(
+            self.refused(b'{"message": "Resource not\\n accessible by integration", "status": "403"}'),
+            "APIError 403 GET /repos/owner/project/pulls Resource not accessible by integration",
+        )
+
+    def test_plain_text_answer_is_cut(self):
+        text = self.refused(b"x" * 5000)
+        self.assertTrue(text.startswith("APIError 403 GET /repos/owner/project/pulls xxx"))
+        self.assertLess(len(text), 260)
+
+    def test_tick_logs_the_refusal(self):
+        with tempfile.TemporaryDirectory() as folder:
+            resolver = resolver_module.Resolver(FakeGitHub(), env={"CI_RESOLVER_STATE_DIR": folder, "CI_RESOLVER_APP_ID": APP_ID}, now=lambda: NOW)
+            resolver.repos = lambda: [REPO]
+            resolver.update_liveness = lambda groups: {}
+            resolver.merge_and_learn = lambda repo: None
+
+            def refuse(repo):
+                raise resolver_module.APIError(403, '{"message": "API rate limit exceeded"}', "GET /repos/owner/project/actions/runs")
+
+            resolver.load_groups = refuse
+            output = io.StringIO()
+            with contextlib.redirect_stderr(output):
+                resolver.tick()
+        self.assertIn("could not inspect repository owner/project (APIError 403 GET /repos/owner/project/actions/runs API rate limit exceeded)", output.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
