@@ -223,6 +223,8 @@ let
     nobody:x:65534:
     EOF
     echo "hosts: files dns" > $out/etc/nsswitch.conf
+    # Hosts read their dispatcher and resolver from here, so the image digest pins them too.
+    ln -s ${scripts} $out/etc/agent-sandbox-scripts
     # Caches, Nix result links and editor/OS files never reach an agent
     # commit: the publish step stages with `git add -A`. An explicit list with
     # no generic names; a repository's own build output belongs in its own
