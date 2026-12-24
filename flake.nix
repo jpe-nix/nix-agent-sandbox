@@ -4,8 +4,13 @@
   inputs = {
     pins.url = "github:jpe-nix/jpe-nix-inputs-pins?ref=v0";
     nixpkgs.follows = "pins/nixpkgs-unstable";
+    ai-llm-prompts = {
+      url = "github:jpe-ai-agents/ai-llm-prompts?ref=v1";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     nix-ai = {
       url = "github:jpe-nix/nix-ai?ref=v8";
+      inputs.ai-llm-prompts.follows = "ai-llm-prompts";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.nixpkgs-unstable.follows = "nixpkgs";
       inputs.llm-agents.inputs.nixpkgs.follows = "nixpkgs";
@@ -41,6 +46,7 @@
       pins,
       nixpkgs,
       nix-ai,
+      ai-llm-prompts,
       llm-agents,
       pyproject-nix,
       pyproject-build-systems,
@@ -120,6 +126,7 @@
             in
             pkgs.callPackage ./nix/agent-image.nix {
               renderAutonomous = nix-ai.lib.renderAutonomous;
+              sharedInstructions = "${ai-llm-prompts}/auto-ai-agent/instructions/AGENTS.md";
               inherit repoCheckToolchain;
               zcodeWeb = nix-ai.packages.${system}.zcode-web;
               vikunjaMcp = npmMcpPackages.vikunja-mcp;
