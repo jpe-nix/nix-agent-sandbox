@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.43.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.42.1...v1.43.0) (2026-12-24)
+
+
+### Features
+
+* **ci-resolver:** log status, call and message of a refused GitHub request ([#329](https://github.com/jpe-nix/nix-agent-sandbox/issues/329)) ([a4c621f](https://github.com/jpe-nix/nix-agent-sandbox/commit/a4c621fd20e34bfdc6dcba050d0013d4f0554810))
+
 ## [1.42.1](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.42.0...v1.42.1) (2026-12-24)
 
 
