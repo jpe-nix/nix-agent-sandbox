@@ -54,6 +54,13 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
+@test "the image carries this repository's host scripts at a fixed path" {
+  for script in agent-dispatch-result.sh agent-dispatch.sh dispatch-ssh.sh ci-resolver.py; do
+    docker run --rm --network none --entrypoint cat "$SANDBOX_IMAGE_UNDER_TEST" \
+      "/etc/agent-sandbox-scripts/$script" | cmp - "$BATS_TEST_DIRNAME/../scripts/$script"
+  done
+}
+
 @test "image environment contains no credential field or OpenBao address" {
   docker image inspect --format '{{json .Config.Env}}' "$SANDBOX_IMAGE_UNDER_TEST" |
     jq -e '
