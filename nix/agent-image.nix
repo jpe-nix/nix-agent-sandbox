@@ -44,6 +44,7 @@
   renderAutonomous,
   repoCheckToolchain,
   zcodeWeb,
+  sharedInstructions,
 }:
 
 let
@@ -197,14 +198,25 @@ let
       builtins.readFile ../templates/bao-agent/qwen-mcp-public.ctmpl;
   };
 
+  # The section "Native first" of the shared instructions; its text lives only in the catalog.
+  nativeFirst =
+    let
+      after = lib.elemAt (lib.splitString "\n## Native first" (builtins.readFile sharedInstructions)) 1;
+    in
+    "\n## Native first" + lib.head (lib.splitString "\n## " after);
+
   # One text for every job tool, at the path where each tool looks for it.
   jobInstructions =
     map
       (
         path:
-        writeTextDir "${lib.removePrefix "/" homeDir}/${path}" (builtins.readFile ../templates/AGENTS.md)
+        writeTextDir "${lib.removePrefix "/" homeDir}/${path}" (
+          builtins.readFile ../templates/AGENTS.md + nativeFirst
+        )
       )
       [
+        ".claude/CLAUDE.md"
+        ".codex/AGENTS.md"
         ".config/opencode/AGENTS.md"
         ".qwen/QWEN.md"
         ".zcode/AGENTS.md"

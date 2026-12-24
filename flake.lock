@@ -38,16 +38,15 @@
       "inputs": {
         "claude-code-plugins": "claude-code-plugins",
         "nixpkgs": [
-          "nix-ai",
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1796471538,
-        "narHash": "sha256-XizS/tX28CY4Ww/T3dE8zpzBrmWvEPAK4JRqrs3iJOU=",
+        "lastModified": 1798120127,
+        "narHash": "sha256-kcfEL/+Tk3mUZNgBaNCrvVLF3k6EdrOrMGfp8uPPbr0=",
         "owner": "jpe-ai-agents",
         "repo": "ai-llm-prompts",
-        "rev": "7e6d70675d36f702cb0149ddc0a2c4bd17fd663a",
+        "rev": "3a8d4c7458f1513f90366380da3afa73b905d7a7",
         "type": "github"
       },
       "original": {
@@ -1571,7 +1570,9 @@
       "inputs": {
         "agent-limits-src": "agent-limits-src",
         "agentops": "agentops",
-        "ai-llm-prompts": "ai-llm-prompts",
+        "ai-llm-prompts": [
+          "ai-llm-prompts"
+        ],
         "autoresearch": "autoresearch",
         "awesome-claude-skills": "awesome-claude-skills",
         "browser-use-skills": "browser-use-skills",
@@ -2176,6 +2177,7 @@
     },
     "root": {
       "inputs": {
+        "ai-llm-prompts": "ai-llm-prompts",
         "llm-agents": "llm-agents",
         "nix-ai": "nix-ai",
         "nixpkgs": [
