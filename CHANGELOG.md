@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.42.1](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.42.0...v1.42.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **dispatch:** read the cloned repository for progress and patches ([#327](https://github.com/jpe-nix/nix-agent-sandbox/issues/327)) ([d75bfed](https://github.com/jpe-nix/nix-agent-sandbox/commit/d75bfedfd0ecaada2700f3ec0d7797086906dd85))
+
 ## [1.42.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.41.0...v1.42.0) (2026-12-23)
 
 
