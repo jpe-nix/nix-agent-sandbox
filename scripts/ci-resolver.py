@@ -1030,10 +1030,12 @@ class Resolver:
             return
         repos = self.repos()
         groups = []
+        errors = 0
         for repo in repos:
             try:
                 groups.extend(self.load_groups(repo))
             except Exception as error:
+                errors += 1
                 self.log("could not inspect repository %s (%s)" % (repo, reason(error)))
         self.update_liveness(groups)
         for group in groups:
@@ -1043,12 +1045,15 @@ class Resolver:
                 self.log("CI_RESOLVER_APP_ID does not match the App that owns this token; halted")
                 return
             except Exception as error:
+                errors += 1
                 self.log("reconciliation failed for %s (%s)" % (group["repo"], reason(error)))
         for repo in repos:
             try:
                 self.merge_and_learn(repo)
             except Exception as error:
+                errors += 1
                 self.log("PR reconciliation failed for %s (%s)" % (repo, reason(error)))
+        self.log("pass finished: repositories=%d groups=%d errors=%d" % (len(repos), len(groups), errors))
 
     def workbook_file(self, entry, recipe):
         org = self.env.get("CI_RESOLVER_ORG", "dryvist") or "dryvist"

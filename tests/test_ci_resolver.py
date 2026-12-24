@@ -546,6 +546,7 @@ class ResolverTests(unittest.TestCase):
             resolver.tick()
         self.assertEqual(merged, [REPO])
         self.assertIn("ValueError", output.getvalue())
+        self.assertIn("pass finished: repositories=1 groups=1 errors=1", output.getvalue())
         self.assertNotIn("sensitive detail", output.getvalue())
 
     def test_tick_exits_zero_without_token_or_api_work_when_lock_is_held(self):
