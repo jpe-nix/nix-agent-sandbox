@@ -68,11 +68,12 @@
         system:
         import nixpkgs {
           inherit system;
-          # claude-code is unfree.
+          # claude-code and cursor-cli are unfree.
           config.allowUnfreePredicate =
             pkg:
             lib.elem (lib.getName pkg) [
               "claude-code"
+              "cursor-cli"
             ];
         };
     in
@@ -132,7 +133,7 @@
               vikunjaMcp = npmMcpPackages.vikunja-mcp;
               zammadMcp = zammadMcpPackage;
               inherit (pkgs) opencode;
-              cursorAgent = llm-agents.packages.${system}.cursor-agent;
+              cursorAgent = pkgs.cursor-cli;
               qwenCode = llm-agents.packages.${system}.qwen-code;
             };
         }
