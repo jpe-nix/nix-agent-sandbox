@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.45.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.44.0...v1.45.0) (2026-12-24)
+
+
+### Features
+
+* **image:** give every coding tool the shared "native first" rule ([#334](https://github.com/jpe-nix/nix-agent-sandbox/issues/334)) ([ad85585](https://github.com/jpe-nix/nix-agent-sandbox/commit/ad855854c41598b00cf17cb3815981e451935c53))
+
 ## [1.44.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.43.0...v1.44.0) (2026-12-24)
 
 
