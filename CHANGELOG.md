@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.46.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.45.0...v1.46.0) (2026-12-25)
+
+
+### Features
+
+* **agent:** qwen-code-qwencloud run j-b98750253bde8568 ([6202f72](https://github.com/jpe-nix/nix-agent-sandbox/commit/6202f72e8a62421f752d0d740a644aa8da7d703c))
+
+
+### Bug Fixes
+
+* **image:** take the Cursor program from nixpkgs ([#337](https://github.com/jpe-nix/nix-agent-sandbox/issues/337)) ([6202f72](https://github.com/jpe-nix/nix-agent-sandbox/commit/6202f72e8a62421f752d0d740a644aa8da7d703c))
+
 ## [1.45.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.44.0...v1.45.0) (2026-12-24)
 
 
