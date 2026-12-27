@@ -1117,8 +1117,8 @@ pr: $pr" ]
   id=$(jq -r .job <<<"$output")
   rdir="$AGENT_DISPATCH_STATE_DIR/$id/runs/1"
   for ((i = 0; i < 3000; i++)); do
-    state=$(cat "$rdir/state" 2>/dev/null || echo running)
-    [ "$state" != running ] && break
+    state=$(cat "$rdir/state" 2>/dev/null || true)
+    [[ $state != @(|starting|running) ]] && break
     sleep 0.02
   done
   state=$(cat "$rdir/state" 2>/dev/null || echo missing)
