@@ -26,7 +26,7 @@ elif [[ $event == workflow_dispatch ]]; then
 elif [[ $event == pull_request ]]; then
   for path in "$@"; do
     case $path in
-      flake.nix|flake.lock)
+      flake.nix|flake.lock|nix/checks.nix|nix/checks-extra.nix)
         for target in agent-cli agent-dispatch agent-cli-spool ci-resolver untrusted-job untrusted-job-module sandbox-contract agent-image; do
           add_target "$target"
         done
