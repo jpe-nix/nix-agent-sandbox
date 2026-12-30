@@ -1646,7 +1646,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
 @test "research refuses other tools through SSH and trusted-local" {
   run --separate-stderr ssh_cmd "start --research qwen-code dryvist/nix-ai research this"
   [ "$status" -eq 64 ]
-  [[ $stderr == *"--research requires zcode"* ]]
+  [[ $stderr == "dispatch-ssh: refused" ]]
   run --separate-stderr dispatch start --profile trusted-local --research zcode dryvist/nix-ai "research this"
   [ "$status" -eq 64 ]
   [[ $stderr == *"--research cannot be combined with trusted-local"* ]]

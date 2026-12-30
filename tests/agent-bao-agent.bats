@@ -63,7 +63,7 @@ SH
 echo 1000
 SH
   git init -q "$home/work/repo"
-  git -C "$home/work/repo" -c user.name=test -c user.email=test@example.com commit --allow-empty -m initial
+  git -C "$home/work/repo" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m initial
   bash_stub "$tools/zcode-configure-key" <<'SH'
 exit 0
 SH
