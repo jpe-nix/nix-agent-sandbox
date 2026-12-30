@@ -1630,6 +1630,38 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   grep -q '^+++ b/edited.txt' "$AGENT_DISPATCH_STATE_DIR/patches/$id-1.patch"
 }
 
+@test "research returns text and leaves changed repository files unpublished" {
+  local id rec
+  export STUB_WORK_DIR="$STUB_DIR/work" STUB_LEASE=0 STUB_WAIT_CALLS=2
+  mkdir -p "$STUB_WORK_DIR/repo"
+  printf 'Public research answer\n' >"$STUB_DIR/container.log"
+  export STUB_DOCKER_LOG_FILE="$STUB_DIR/container.log"
+  fake_dispatch_clock
+  run --separate-stderr ssh_cmd "start --research zcode dryvist/nix-ai research this"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  [ "$(run_state "$output")" = succeeded ]
+  [ "$(cat "$AGENT_DISPATCH_STATE_DIR/$id/runs/1/result.txt")" = "Public research answer" ]
+  [ -f "$STUB_WORK_DIR/repo/edited.txt" ]
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR/patches/$id-1.patch" ]
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR/$id/pr_url" ]
+  create_args 1
+  has_pair -e AGENT_MODE=research
+  no_write_mint_requested
+  rec=$(http_rec "POST https://bao.test/v1/github-agents/token")
+  jq -e '.permissions == {contents: "read"} and .repositories == "nix-ai"' "$rec.body" >/dev/null
+}
+
+@test "research requires zcode and refuses trusted-local" {
+  run --separate-stderr dispatch start --research qwen-code dryvist/nix-ai "research this"
+  [ "$status" -eq 64 ]
+  [[ $stderr == *"--research requires zcode"* ]]
+  run --separate-stderr dispatch start --profile trusted-local --research zcode dryvist/nix-ai "research this"
+  [ "$status" -eq 64 ]
+  [[ $stderr == *"--research cannot be combined with trusted-local"* ]]
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR" ]
+}
+
 @test "a progressing job reaches the four-hour backstop" {
   local id rdir
   fake_dispatch_clock

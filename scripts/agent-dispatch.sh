@@ -240,7 +240,7 @@ bao_revoke_wrap() {
 sandbox_role_for() {
   local tool=$1 mode=$2
   case "$tool:$mode" in
-    zcode:fix) printf '%s' "${AGENT_SANDBOX_ZCODE_READ_ROLE:-sandbox-zcode-read}" ;;
+    zcode:fix | zcode:research) printf '%s' "${AGENT_SANDBOX_ZCODE_READ_ROLE:-sandbox-zcode-read}" ;;
     zcode:*) printf '%s' "${AGENT_SANDBOX_ZCODE_WRITE_ROLE:-sandbox-zcode-write}" ;;
     opencode:fix | opencode-local:fix | opencode-qwen:fix | opencode-qwencloud:fix | claude-router:fix)
       printf '%s' "${AGENT_SANDBOX_OPENCODE_READ_ROLE:-sandbox-opencode-read}" ;;
@@ -1159,6 +1159,7 @@ patch_ready_for_guard() {
 fallback_eligible() {
   local id=$1 run=$2 code=$3 fallback_tool
   FALLBACK_TOOL=""
+  [ "$(job_get "$id" '(.mode // "start")')" != research ] || return 1
   [ "$run" = 1 ] && [ "$code" = 76 ] || return 1
   [ "$(job_get "$id" .tty)" = false ] || return 1
   [ "$(job_get "$id" '(.mode // "start")')" = start ] || return 1
@@ -1359,7 +1360,7 @@ finalize() {
     echo "fallback did not start: $reason" >"$rdir/reason"
   fi
   if [ -n "$cid" ]; then
-    if [ "$mode" != fix ] && [ -n "$(job_get "$id" .repo)" ]; then
+    if [ "$mode" != research ] && [ "$mode" != fix ] && [ -n "$(job_get "$id" .repo)" ]; then
       pr=$(read_pr_url "$cid" "$(job_get "$id" .repo)")
       if [ -n "$pr" ]; then echo "$pr" >"$STATE_DIR/$id/pr_url"; fi
     fi
@@ -1374,7 +1375,7 @@ finalize() {
       : >"$rdir/log"
     fi
     chmod 600 "$rdir/log"
-    if [ -n "$(job_get "$id" .repo)" ]; then save_work "$id" "$run"; fi
+    if [ "$mode" != research ] && [ -n "$(job_get "$id" .repo)" ]; then save_work "$id" "$run"; fi
     docker rm -f "$cid" >/dev/null 2>&1 || true
   fi
   if [ "$state" = patch-ready ]; then
@@ -1555,6 +1556,7 @@ container_args() {
       -e "AGENT_BRANCH=$(job_get "$1" .branch)"
       -e "AGENT_EXPECTED_SHA=$(job_get "$1" .expected_sha)")
   fi
+  if [ "$7" = research ]; then args+=(-e AGENT_MODE=research); fi
   if [ "$5" = 1 ]; then args+=(-e AGENT_CONTINUE=1); fi
   if [ "$6" = 1 ]; then args+=(--interactive --tty -e AGENT_TTY=1); fi
   model=$(job_get "$1" 'if has("model") then .model else null end')
@@ -1745,7 +1747,7 @@ run_job() {
   fi
 
   if [ -n "$repo" ]; then
-  if [ "$mode" = fix ]; then
+  if [ "$mode" = fix ] || [ "$mode" = research ]; then
     request=$(jq -cn --arg o "${repo%%/*}" --arg r "${repo#*/}" \
       '{org_name: $o, repositories: $r, permissions: {contents: "read"}}')
     mint=$(bao_req POST github-agents/token "$tok" "$request") || {
@@ -2181,7 +2183,7 @@ parse_fix_prompt() {
 }
 
 cmd_start() {
-  local tty=0 trust_profile="" model="" model_set=0 tool profile repo="" prompt="" id dir reason
+  local tty=0 trust_profile="" model="" model_set=0 research=0 tool profile repo="" prompt="" id dir reason
   if [ "${1:-}" = --tty ]; then
     tty=1
     shift
@@ -2193,7 +2195,7 @@ cmd_start() {
       *) usage ;;
     esac
   else
-    while [ "${1:-}" = --profile ] || [ "${1:-}" = --model ]; do
+    while [ "${1:-}" = --profile ] || [ "${1:-}" = --model ] || [ "${1:-}" = --research ]; do
       case "$1" in
         --profile)
           [ -z "$trust_profile" ] && [ "${2:-}" = trusted-local ] || refuse "unknown start profile"
@@ -2205,13 +2207,18 @@ cmd_start() {
           model=$2
           model_set=1
           shift 2
+          ;;
+        --research)
+          [ "$research" = 0 ] || refuse "duplicate research mode"
+          research=1
+          shift
           ;;
       esac
     done
     [ $# -ge 1 ] || usage
     tool=$1
     shift
-    while [ "${1:-}" = --profile ] || [ "${1:-}" = --model ]; do
+    while [ "${1:-}" = --profile ] || [ "${1:-}" = --model ] || [ "${1:-}" = --research ]; do
       case "$1" in
         --profile)
           [ -z "$trust_profile" ] && [ "${2:-}" = trusted-local ] || refuse "unknown start profile"
@@ -2223,6 +2230,11 @@ cmd_start() {
           model=$2
           model_set=1
           shift 2
+          ;;
+        --research)
+          [ "$research" = 0 ] || refuse "duplicate research mode"
+          research=1
+          shift
           ;;
       esac
     done
@@ -2230,6 +2242,10 @@ cmd_start() {
     repo=$1 prompt=$2
   fi
   valid_tool "$tool" || refuse "unknown tool"
+  if [ "$research" = 1 ]; then
+    [ "$tool" = zcode ] || refuse "--research requires zcode"
+    [ -z "$trust_profile" ] || refuse "--research cannot be combined with trusted-local"
+  fi
   profile=$(tool_profile "$tool")
   if [ "$model_set" -eq 1 ]; then
     qwen_cloud_tool "$tool" || refuse "AGENT_MODEL is only supported for Qwen Cloud tools"
@@ -2280,7 +2296,9 @@ cmd_start() {
     fi
   fi
   jq -n --arg job "$id" --arg tool "$tool" --arg repo "$repo" --arg profile "$trust_profile" --arg model "$model" \
-    --argjson t "$tty" '{job: $job, tool: $tool, repo: $repo, tty: ($t == 1), trust_profile: $profile, model: $model}' \
+    --argjson t "$tty" --argjson research "$research" \
+    '{job: $job, tool: $tool, repo: $repo, tty: ($t == 1), trust_profile: $profile, model: $model} +
+      (if $research == 1 then {mode: "research"} else {} end)' \
     >"$dir/job.json"
   if ! run_job "$id" 1 "$prompt"; then
     rm -f "$dir/runs/1/prompt"

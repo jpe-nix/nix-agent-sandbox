@@ -14,7 +14,7 @@ bash_stub() {
   chmod +x "$1"
 }
 
-@test "entrypoint selects the ZCode AppRole config for start and fix" {
+@test "entrypoint selects the ZCode AppRole config for start, fix and research" {
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home="$BATS_TEST_TMPDIR/zcode-home" tools="$BATS_TEST_TMPDIR/zcode-bin"
   local auth_dir="$BATS_TEST_TMPDIR/zcode-auth" mode expected_config
@@ -36,8 +36,8 @@ test "$(ls -l "$STUB_AUTH_DIR/role-id" | cut -c2-10)" = rw-------
 test "$(ls -l "$STUB_AUTH_DIR/wrapped-secret-id" | cut -c2-10)" = rw-------
 printf '%s\n' "$2" >>"$STUB_DIR/configs"
 SH
-  for mode in start fix; do
-    if [ "$mode" = fix ]; then expected_config=read-zcode; else expected_config=write-zcode; fi
+  for mode in start fix research; do
+    if [ "$mode" = start ]; then expected_config=write-zcode; else expected_config=read-zcode; fi
     run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$BATS_TEST_TMPDIR" \
       STUB_AUTH_DIR="$auth_dir" AGENT_SANDBOX=1 AGENT_DISPATCHED_JOB=1 \
       AGENT_TOOL=zcode AGENT_PROFILE=zcode AGENT_MODE="$mode" \
@@ -51,7 +51,41 @@ SH
     [ ! -e "$auth_dir/role-id" ]
     [ ! -e "$auth_dir/wrapped-secret-id" ]
   done
-  [ "$(wc -l <"$BATS_TEST_TMPDIR/configs" | tr -d ' ')" = 2 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/configs" | tr -d ' ')" = 3 ]
+}
+
+@test "research entrypoint returns text without branching or publishing changed files" {
+  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
+  local home="$BATS_TEST_TMPDIR/research-home" tools="$BATS_TEST_TMPDIR/research-bin"
+  mkdir -p "$home" "$tools"
+  printf '%s\n' '{"zcode":{"env":[],"trackerAccess":false}}' >"$home/.agent-profiles.json"
+  bash_stub "$tools/id" <<'SH'
+echo 1000
+SH
+  bash_stub "$tools/gh" <<'SH'
+printf '%s\n' "$*" >>"$HOME/gh-calls"
+mkdir repo
+SH
+  bash_stub "$tools/git" <<'SH'
+printf '%s\n' "$@" >>"$HOME/git-calls"
+[ "$1" = rev-parse ] && [ "$2" = HEAD ] || exit 1
+printf '0123456789abcdef0123456789abcdef01234567\n'
+SH
+  bash_stub "$tools/zcode-configure-key" <<'SH'
+exit 0
+SH
+  bash_stub "$tools/zcode" <<'SH'
+printf 'changed\n' >changed.txt
+printf 'Research answer\n'
+SH
+  run env -i PATH="$tools:$PATH" HOME="$home" AGENT_SANDBOX=1 \
+    AGENT_TOOL=zcode AGENT_MODE=research AGENT_REPO=example/repo AGENT_PROMPT=Research \
+    ZAI_API_KEY=fixture-key bash -euo pipefail "$ENTRYPOINT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "Research answer" ]
+  [ -f "$home/work/repo/changed.txt" ]
+  [ "$(cat "$home/git-calls")" = $'rev-parse\nHEAD' ]
+  [ "$(cat "$home/gh-calls")" = 'repo clone example/repo repo -- --depth 50' ]
 }
 
 @test "ZCode Agent templates render the subscription and tracker-free MCP config" {
@@ -65,6 +99,9 @@ SH
   grep -Fq 'ext-ai/data/zai/main/rw' templates/bao-agent/zai-key.ctmpl
   grep -Fq '.Data.data.ZAI_API_KEY' templates/bao-agent/zai-key.ctmpl
   grep -Fq '"mcp":{"servers":{}}' templates/bao-agent/zcode-mcp-public.ctmpl
+  grep -Fq 'eq (env "AGENT_MODE") "research"' templates/bao-agent/zcode-mcp-public.ctmpl
+  grep -Fq 'https://api.z.ai/api/mcp/web_search_prime/mcp' templates/bao-agent/zcode-mcp-public.ctmpl
+  grep -Fq 'https://api.z.ai/api/mcp/web_reader/mcp' templates/bao-agent/zcode-mcp-public.ctmpl
   grep -Fq 'secret/data/apps/sandbox-agent' templates/bao-agent/zcode-mcp.ctmpl
 }
 

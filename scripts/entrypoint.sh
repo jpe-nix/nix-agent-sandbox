@@ -196,6 +196,12 @@ AGENT_MODE="${AGENT_MODE:-start}"
 
 case "${AGENT_MODE}" in
   start) ;;
+  research)
+    [ "${AGENT_TOOL}" = zcode ] && [ -n "${AGENT_REPO:-}" ] || {
+      echo "agent-entrypoint: research mode requires ZCode and AGENT_REPO." >&2
+      exit 64
+    }
+    ;;
   fix)
     [ -n "${AGENT_REPO:-}" ] && [ -n "${AGENT_BRANCH:-}" ] && [ -n "${AGENT_EXPECTED_SHA:-}" ] || {
       echo "agent-entrypoint: fix mode requires AGENT_REPO, AGENT_BRANCH and AGENT_EXPECTED_SHA." >&2
@@ -330,7 +336,7 @@ if [ "${openbao_child}" != 1 ] && \
   export AGENT_SANDBOX_ROUTER_KEY_FIELD="${profile_key}"
   export AGENT_OPENBAO_CHILD=1
 
-  if [ "${AGENT_MODE:-start}" = fix ]; then
+  if [ "${AGENT_MODE:-start}" = fix ] || [ "${AGENT_MODE:-start}" = research ]; then
     openbao_agent_config=/etc/openbao-agent/read.hcl
   else
     openbao_agent_config=/etc/openbao-agent/write.hcl
@@ -484,6 +490,10 @@ if [ -n "${AGENT_REPO:-}" ]; then
     git config user.name "${AGENT_GIT_NAME:-nix-agent-sandbox}"
     git config user.email "${AGENT_GIT_EMAIL:-agent@users.noreply.github.com}"
     base="${AGENT_EXPECTED_SHA}"
+  elif [ "${AGENT_MODE}" = research ]; then
+    # An empty branch keeps the publishing block unreachable after the run.
+    if [ ! -d repo/.git ]; then gh repo clone "${AGENT_REPO}" repo -- --depth 50; fi
+    cd repo || exit
   elif [ -d repo/.git ]; then
     branch="agent/${AGENT_TOOL}/${AGENT_RUN_ID}"
     # A continued run (agent-dispatch `continue`) reuses its workspace clone

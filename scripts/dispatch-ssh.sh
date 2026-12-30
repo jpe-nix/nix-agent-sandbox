@@ -4,7 +4,7 @@
 # SSH_ORIGINAL_COMMAND, accepts only these seven verbs, and hands each word to
 # `agent-dispatch` as its own argument:
 #
-#   start [--profile trusted-local] [--model <alias>] <tool> <owner/repo> <prompt...>
+#   start [--profile trusted-local] [--model <alias>] [--research] <tool> <owner/repo> <prompt...>
 #   fix <tool> <owner/repo> <branch> <sha> <prompt...>
 #   tty <tool> [owner/repo]        (only with a terminal: ssh -t)
 #   continue <job-id> <message...>
@@ -53,13 +53,16 @@ verb="$word"
 case "$verb" in
   start)
     pop
-    profile="" model=""
-    while [ "$word" = --profile ] || [ "$word" = --model ]; do
+    profile="" model="" research=0
+    while [ "$word" = --profile ] || [ "$word" = --model ] || [ "$word" = --research ]; do
       option=$word
       pop
       if [ "$option" = --profile ]; then
         if [ -n "$profile" ] || [ "$word" != trusted-local ]; then refuse; fi
         profile=$word
+      elif [ "$option" = --research ]; then
+        if [ "$research" = 1 ]; then refuse; fi
+        research=1
       else
         if [ -n "$model" ] || ! valid_model_alias "$word"; then refuse; fi
         model=$word
@@ -71,12 +74,15 @@ case "$verb" in
     case "$word" in -*) refuse ;; esac
     tool="$word"
     pop
-    while [ "$word" = --profile ] || [ "$word" = --model ]; do
+    while [ "$word" = --profile ] || [ "$word" = --model ] || [ "$word" = --research ]; do
       option=$word
       pop
       if [ "$option" = --profile ]; then
         if [ -n "$profile" ] || [ "$word" != trusted-local ]; then refuse; fi
         profile=$word
+      elif [ "$option" = --research ]; then
+        if [ "$research" = 1 ]; then refuse; fi
+        research=1
       else
         if [ -n "$model" ] || ! valid_model_alias "$word"; then refuse; fi
         model=$word
@@ -86,16 +92,12 @@ case "$verb" in
     repo="$word"
     trim
     [ -z "$model" ] || qwen_cloud_tool "$tool" || refuse
-    if [ -n "$profile" ]; then
-      if [ -n "$model" ]; then
-        exec agent-dispatch start --profile "$profile" --model "$model" "$tool" "$repo" "$line"
-      fi
-      exec agent-dispatch start --profile "$profile" "$tool" "$repo" "$line"
-    fi
-    if [ -n "$model" ]; then
-      exec agent-dispatch start --model "$model" "$tool" "$repo" "$line"
-    fi
-    exec agent-dispatch start "$tool" "$repo" "$line"
+    [ "$research" = 0 ] || { [ "$tool" = zcode ] && [ -z "$profile" ] || refuse; }
+    start_flags=()
+    [ -z "$profile" ] || start_flags+=(--profile "$profile")
+    [ -z "$model" ] || start_flags+=(--model "$model")
+    [ "$research" = 0 ] || start_flags+=(--research)
+    exec agent-dispatch start "${start_flags[@]}" "$tool" "$repo" "$line"
     ;;
   fix)
     pop
