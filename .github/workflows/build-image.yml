@@ -113,6 +113,18 @@ jobs:
             "ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest-$ARCH"
           docker push "ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest-$ARCH"
 
+  gate:
+    needs: [build]
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+    uses: JacobPEvans/.github/.github/workflows/_ci-gate.yml@v1
+    with:
+      caller_jobs: ${{ toJSON(needs) }}
+    secrets: inherit
+
   suite:
     # The full flake suite runs beside the image build on a push to main, so
     # neither one pushes the other past the 20-minute cap. The manifest job
