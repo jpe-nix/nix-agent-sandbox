@@ -8,7 +8,8 @@ disabled by default and requires an explicit repository list when enabled.
 An entry may be an exact `owner/repo` or an `owner/*` pattern.
 The `zcode-job` command remains as a compatibility alias.
 The `start` syntax is `untrusted-job start --tool <tool> [--profile
-trusted-local] <owner/repo> <prompt>`.
+trusted-local] [--research] <owner/repo> <prompt>`. `--research` works with
+`zcode` only: the job reads web pages and answers with text.
 
 ```sh
 untrusted-job repos
