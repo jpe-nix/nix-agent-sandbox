@@ -1640,6 +1640,7 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
     "$AGENT_DISPATCH_STATE_DIR/$id/job.json" >/dev/null
   create_args 1
   has_pair -e AGENT_RESEARCH=1
+  grep -q 'GET https://bao.test/v1/auth/approle/role/sandbox-zcode-read/role-id' "$STUB_DIR/calls.log"
   [ ! -e "$STUB_DIR/create.2" ]
 }
 

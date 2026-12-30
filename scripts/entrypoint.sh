@@ -342,6 +342,7 @@ if [ "${openbao_child}" != 1 ] && \
   else
     openbao_agent_config=/etc/openbao-agent/write.hcl
   fi
+  [ "${AGENT_RESEARCH:-}" != 1 ] || openbao_agent_config=/etc/openbao-agent/read.hcl
   case "${AGENT_TOOL}" in
     zcode) openbao_agent_config="${openbao_agent_config%.hcl}-zcode.hcl" ;;
     opencode | opencode-local | opencode-qwen | opencode-qwencloud | claude-router) openbao_agent_config="${openbao_agent_config%.hcl}-opencode.hcl" ;;

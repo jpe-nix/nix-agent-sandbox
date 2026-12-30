@@ -240,7 +240,7 @@ bao_revoke_wrap() {
 sandbox_role_for() {
   local tool=$1 mode=$2
   case "$tool:$mode" in
-    zcode:fix) printf '%s' "${AGENT_SANDBOX_ZCODE_READ_ROLE:-sandbox-zcode-read}" ;;
+    zcode:fix | zcode:research) printf '%s' "${AGENT_SANDBOX_ZCODE_READ_ROLE:-sandbox-zcode-read}" ;;
     zcode:*) printf '%s' "${AGENT_SANDBOX_ZCODE_WRITE_ROLE:-sandbox-zcode-write}" ;;
     opencode:fix | opencode-local:fix | opencode-qwen:fix | opencode-qwencloud:fix | claude-router:fix)
       printf '%s' "${AGENT_SANDBOX_OPENCODE_READ_ROLE:-sandbox-opencode-read}" ;;
@@ -1642,7 +1642,7 @@ deliver() {
 run_job() {
   local id=$1 run=$2 prompt=$3 rdir="$STATE_DIR/$1/runs/$2"
   local tool repo profile mode tty tty_login trusted_local=0 cont=0 login tok lease bucket zai_bucket="" cursor_external_bucket="" mint gh="" cid name request tracker_access
-  local router_key_field="" sandbox_role_id="" sandbox_wrapped_secret_id="" sandbox_role="" role_response wrapped_response reason value worktree_snapshot
+  local router_key_field="" sandbox_role_id="" sandbox_wrapped_secret_id="" sandbox_role="" role_mode role_response wrapped_response reason value worktree_snapshot
   local -a names args
   JOB_REDACT_VALUES=()
   tool=$(job_get "$id" .tool)
@@ -1791,7 +1791,10 @@ run_job() {
     gh=""
   fi
 
-  sandbox_role=$(sandbox_role_for "$tool" "$mode")
+  # A research job publishes nothing, so it starts with the read role.
+  role_mode=$mode
+  if [ "$(job_get "$id" '(.research // false)')" = true ]; then role_mode=research; fi
+  sandbox_role=$(sandbox_role_for "$tool" "$role_mode")
   role_response=$(bao_req GET "auth/approle/role/$sandbox_role/role-id" "$tok") || {
     abort "$id" "$run" "sandbox role lookup failed" "$tok"
     return 1
