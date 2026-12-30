@@ -144,6 +144,9 @@ zcode_credential_secret() {
   export ZCODE_CREDENTIAL_SECRET_FILE
 }
 
+# One dot per event shows progress on stdout; the final answer follows as plain text.
+stream_answer() { jq -Rj --unbuffered 'fromjson? // empty | if .type == "result" then "\n\(.result // "")\n" else "." end'; }
+
 if [ -f "${HOME}/.agent-env" ]; then
   chmod 600 "${HOME}/.agent-env"
   env_file_error=0
@@ -735,8 +738,13 @@ case "${AGENT_TOOL}" in
   qwen | qwen-code | qwen-code-qwencloud | qwen-code-local)
     qwen_router_key=${AGENT_ROUTER_KEY}
     unset AGENT_ROUTER_KEY
-    OPENAI_API_KEY="${qwen_router_key}" qwen --auth-type openai --model "${AGENT_MODEL}" \
-      --openai-base-url "${AGENT_ROUTER_BASE_URL}" --prompt "${AGENT_PROMPT}" --yolo || status=$?
+    if OPENAI_API_KEY="${qwen_router_key}" qwen --auth-type openai --model "${AGENT_MODEL}" \
+      --openai-base-url "${AGENT_ROUTER_BASE_URL}" --prompt "${AGENT_PROMPT}" --yolo \
+      --output-format stream-json | stream_answer; then
+      status=${PIPESTATUS[0]}
+    else
+      status=${PIPESTATUS[0]}
+    fi
     unset qwen_router_key
     ;;
   zcode)
@@ -821,7 +829,11 @@ case "${AGENT_TOOL}" in
     ;;
   cursor-agent)
     require_cursor_api_key
-    cursor-agent --print --output-format text --force "${AGENT_PROMPT}" || status=$?
+    if cursor-agent --print --output-format stream-json --force "${AGENT_PROMPT}" | stream_answer; then
+      status=${PIPESTATUS[0]}
+    else
+      status=${PIPESTATUS[0]}
+    fi
     ;;
   zcode-web)
     [ "${seen_key}" -eq 1 ] && [ "${seen_token}" -eq 1 ] &&

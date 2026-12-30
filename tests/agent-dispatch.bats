@@ -3511,7 +3511,7 @@ SH
   [[ $output == *"exited with status 37; refusing to publish"* ]]
 }
 
-@test "Cursor batch uses print text output, force mode, and preserves tool failure" {
+@test "Cursor batch uses print stream-json output, force mode, and preserves tool failure" {
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home="$BATS_TEST_TMPDIR/cursor-batch-home" tools="$BATS_TEST_TMPDIR/cursor-batch-tools"
   mkdir -p "$home" "$tools"
@@ -3530,9 +3530,24 @@ SH
     AGENT_SANDBOX=1 AGENT_TOOL=cursor-agent AGENT_PROFILE=cursor-agent \
     AGENT_PROMPT='Review this change' bash -euo pipefail "$ENTRYPOINT"
   [ "$status" -eq 37 ]
-  [ "$(cat "$STUB_DIR/cursor-agent-argv")" = $'--print\n--output-format\ntext\n--force\nReview this change' ]
+  [ "$(cat "$STUB_DIR/cursor-agent-argv")" = $'--print\n--output-format\nstream-json\n--force\nReview this change' ]
   [[ $stderr == *'ERROR cursor request failed'* ]]
   [[ $stderr == *'cursor-agent exited with status 37; refusing to publish.'* ]]
+}
+
+@test "stream_answer prints progress, ignores invalid JSON, and preserves agent status" {
+  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
+  source <(sed -n '/^stream_answer() {/,/^}/p' "$ENTRYPOINT")
+  local answer agent_status
+  answer=$(printf '%s\n' '{"type":"system"}' '{"type":"assistant"}' \
+    '{"type":"result","result":"done"}' 'not json' | stream_answer)
+  [ "$answer" = $'..\ndone' ]
+  if bash -c 'exit 37' | stream_answer; then
+    agent_status=${PIPESTATUS[0]}
+  else
+    agent_status=${PIPESTATUS[0]}
+  fi
+  [ "$agent_status" -eq 37 ]
 }
 
 @test "Cursor batch exits 65 with the OpenBao path when its key is empty" {
