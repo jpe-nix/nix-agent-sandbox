@@ -18,8 +18,8 @@ jobs:
     name: Build (${{ matrix.arch }})
     outputs:
       targets: ${{ steps.scope.outputs.targets }}
-    # Keep image builds within the 15-minute CI cap; reduce closure cost instead of raising it.
-    timeout-minutes: 15
+    # Keep image builds within the 10-minute CI cap; reduce closure cost instead of raising it.
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
@@ -118,7 +118,7 @@ jobs:
     name: Full flake suite (${{ matrix.arch }})
     needs: build
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && contains(needs.build.outputs.targets, 'agent-dispatch'))
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
