@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.47.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.46.0...v1.47.0) (2026-12-30)
+
+
+### Features
+
+* **dispatch:** make research a start-job flag ([#342](https://github.com/jpe-nix/nix-agent-sandbox/issues/342)) ([2fe46ae](https://github.com/jpe-nix/nix-agent-sandbox/commit/2fe46aed37a48b4b57523bae6dc76b4a86041fe8))
+* **dispatch:** start research jobs with the read role ([#343](https://github.com/jpe-nix/nix-agent-sandbox/issues/343)) ([88b337b](https://github.com/jpe-nix/nix-agent-sandbox/commit/88b337b138f606fa3862eb502b7bac4a09ee6809))
+
+
+### Bug Fixes
+
+* **entrypoint:** block unsafe ZCode research tools ([#344](https://github.com/jpe-nix/nix-agent-sandbox/issues/344)) ([199d1e0](https://github.com/jpe-nix/nix-agent-sandbox/commit/199d1e0a625e6b5f68b372a502432660a7448aeb))
+* **entrypoint:** stream agent progress to the job log ([#339](https://github.com/jpe-nix/nix-agent-sandbox/issues/339)) ([f7cf73f](https://github.com/jpe-nix/nix-agent-sandbox/commit/f7cf73f4c0d1e079e59af3a2a9ad879a47d5fee8))
+
 ## [1.46.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.45.0...v1.46.0) (2026-12-25)
 
 
