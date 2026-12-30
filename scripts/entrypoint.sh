@@ -740,11 +740,7 @@ case "${AGENT_TOOL}" in
     unset AGENT_ROUTER_KEY
     if OPENAI_API_KEY="${qwen_router_key}" qwen --auth-type openai --model "${AGENT_MODEL}" \
       --openai-base-url "${AGENT_ROUTER_BASE_URL}" --prompt "${AGENT_PROMPT}" --yolo \
-      --output-format stream-json | stream_answer; then
-      status=${PIPESTATUS[0]}
-    else
-      status=${PIPESTATUS[0]}
-    fi
+      --output-format stream-json | stream_answer; then status=${PIPESTATUS[0]}; else status=${PIPESTATUS[0]}; fi
     unset qwen_router_key
     ;;
   zcode)
@@ -829,11 +825,7 @@ case "${AGENT_TOOL}" in
     ;;
   cursor-agent)
     require_cursor_api_key
-    if cursor-agent --print --output-format stream-json --force "${AGENT_PROMPT}" | stream_answer; then
-      status=${PIPESTATUS[0]}
-    else
-      status=${PIPESTATUS[0]}
-    fi
+    if cursor-agent --print --output-format stream-json --force "${AGENT_PROMPT}" | stream_answer; then status=${PIPESTATUS[0]}; else status=${PIPESTATUS[0]}; fi
     ;;
   zcode-web)
     [ "${seen_key}" -eq 1 ] && [ "${seen_token}" -eq 1 ] &&

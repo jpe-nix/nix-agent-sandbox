@@ -2153,7 +2153,7 @@ SH
   run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
     AGENT_TOOL=qwen-code AGENT_PROMPT='fix the test' bash -euo pipefail "$ENTRYPOINT"
   [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_DIR/qwen-code-argv")" = $'--auth-type\nopenai\n--model\nqwencloud-fast\n--openai-base-url\nMODEL_ENDPOINT\n--prompt\nfix the test\n--yolo' ]
+  [ "$(cat "$STUB_DIR/qwen-code-argv")" = $'--auth-type\nopenai\n--model\nqwencloud-fast\n--openai-base-url\nMODEL_ENDPOINT\n--prompt\nfix the test\n--yolo\n--output-format\nstream-json' ]
   [[ ! $(cat "$STUB_DIR/qwen-code-argv") =~ router-key-value ]]
   [ ! -e "$home/.agent-env" ]
 }
@@ -2179,7 +2179,7 @@ SH
   run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
     AGENT_TOOL=qwen AGENT_PROMPT='fix the test' bash -euo pipefail "$ENTRYPOINT"
   [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_DIR/qwen-argv")" = $'--auth-type\nopenai\n--model\nMODEL_ID\n--openai-base-url\nMODEL_ENDPOINT\n--prompt\nfix the test\n--yolo' ]
+  [ "$(cat "$STUB_DIR/qwen-argv")" = $'--auth-type\nopenai\n--model\nMODEL_ID\n--openai-base-url\nMODEL_ENDPOINT\n--prompt\nfix the test\n--yolo\n--output-format\nstream-json' ]
   [[ ! $(cat "$STUB_DIR/qwen-argv") =~ router-key-value ]]
   [ ! -e "$home/.agent-env" ]
 }
