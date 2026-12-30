@@ -92,7 +92,7 @@ SH
   [ "$status" -eq 0 ]
   [ "${lines[-1]}" = "Research answer" ]
   grep -Fxq -- '--disallowed-tools' "$home/zcode-args-research"
-  grep -Fxq -- 'Bash Read Grep Glob Edit Write Agent Task Skill js CreateSession ForkSession SendToSession CreateWorkflow AmendWorkflow SaveWorkflow EvalWorkflowSnippet FillWorkflowHole' \
+  grep -Fxq -- 'Bash Read Grep Glob Edit Write Agent Task Skill js CreateSession ForkSession SendToSession CreateWorkflow AmendWorkflow SaveWorkflow EvalWorkflowSnippet FillWorkflowHole CronCreate CronDelete CronPauseSelf CronUpdate DeferredToolCall EnterPlanMode ExitPlanMode InterruptSession OpenSession ReadTopicResource RenameSession ResolveWorkflowQuestion RespondToCoordinator ResumeWorkflowRun SendMessage SetSessionArchived SetSessionPinned SuggestPluginInstall TaskStop TodoWrite OffPeakCreate escalate submit_result' \
     "$home/zcode-args-research"
 
   run env -i PATH="$tools:$PATH" HOME="$home" AGENT_SANDBOX=1 \

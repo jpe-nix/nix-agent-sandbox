@@ -30,6 +30,7 @@ expect $'image=false\ntargets=untrusted-job-module' pull_request refs/pull/1/mer
 expect $'image=false\ntargets=untrusted-job-module' pull_request refs/pull/1/merge nix/untrusted-job-module.nix
 expect $'image=false\ntargets=ci-resolver' pull_request refs/pull/1/merge scripts/ci-resolver.py tests/test_ci_resolver.py
 expect $'image=false\ntargets=untrusted-job' pull_request refs/pull/1/merge scripts/zcode-web-task.mjs tests/zcode-web-model.test.mjs
+expect $'image=false\ntargets=untrusted-job' pull_request refs/pull/1/merge tests/zcode-research-tools.test.mjs
 expect $'image=false\ntargets=untrusted-job' pull_request refs/pull/1/merge scripts/zcode-web-task.mjs scripts/zcode-web-supervisor.mjs
 expect $'image=false\ntargets=untrusted-job' pull_request refs/pull/1/merge scripts/untrusted-job.sh tests/untrusted-job.bats
 expect $'image=false\ntargets=untrusted-job' pull_request refs/pull/1/merge nix/zcode-job.nix scripts/zcode-job.sh tests/zcode-job.bats

@@ -161,6 +161,7 @@
         system:
         let
           pkgs = pkgsFor system;
+          zcodeWeb = nix-ai.packages.${system}.zcode-web;
         in
         {
           agent-cli = self.packages.${system}.agent-cli;
@@ -237,6 +238,7 @@
                 nativeBuildInputs = with pkgs; [
                   bats
                   coreutils
+                  esbuild
                   jq
                   nodejs_24
                 ];
@@ -246,7 +248,8 @@
                 cp -r ${./scripts} scripts
                 chmod -R u+w tests scripts
                 cp ${./tests/zcode-web-model.test.mjs} tests/zcode-web-model.test.mjs
-                node --test tests/zcode-web-model.test.mjs
+                cp ${./tests/zcode-research-tools.test.mjs} tests/zcode-research-tools.test.mjs
+                ZCODE_WEB=${zcodeWeb} node --test tests/zcode-web-model.test.mjs tests/zcode-research-tools.test.mjs
                 UNTRUSTED_JOB_BIN=${client}/bin UNTRUSTED_JOB_SCRIPTS=${./scripts} \
                   bats ${./tests/untrusted-job.bats}
                 touch $out
