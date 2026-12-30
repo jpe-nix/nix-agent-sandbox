@@ -3535,13 +3535,14 @@ SH
   [[ $stderr == *'cursor-agent exited with status 37; refusing to publish.'* ]]
 }
 
-@test "stream_answer prints progress, ignores invalid JSON, and preserves agent status" {
+@test "stream_answer prints progress, passes errors and plain lines through, and preserves agent status" {
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   source <(sed -n '/^stream_answer() {/,/^}/p' "$ENTRYPOINT")
   local answer agent_status
   answer=$(printf '%s\n' '{"type":"system"}' '{"type":"assistant"}' \
-    '{"type":"result","result":"done"}' 'not json' | stream_answer)
-  [ "$answer" = $'..\ndone' ]
+    '{"type":"result","result":"done"}' 'not json' '429' \
+    '{"type":"result","is_error":true,"error":{"message":"429 rate limit"}}' | stream_answer)
+  [ "$answer" = $'..\ndone\nnot json\n429\n\n{"type":"result","is_error":true,"error":{"message":"429 rate limit"}}' ]
   if bash -c 'exit 37' | stream_answer; then
     agent_status=${PIPESTATUS[0]}
   else

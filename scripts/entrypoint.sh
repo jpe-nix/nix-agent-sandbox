@@ -144,8 +144,15 @@ zcode_credential_secret() {
   export ZCODE_CREDENTIAL_SECRET_FILE
 }
 
-# One dot per event shows progress on stdout; the final answer follows as plain text.
-stream_answer() { jq -Rj --unbuffered 'fromjson? // empty | if .type == "result" then "\n\(.result // "")\n" else "." end'; }
+# One dot per event shows progress on stdout; the final answer follows as plain text. A failed result and a line that is
+# no event pass through whole, because the dispatcher reads provider limits from the log.
+stream_answer() {
+  jq -Rrj --unbuffered '. as $line | (try fromjson catch null) as $event |
+    if ($event | type) != "object" then "\($line)\n"
+    elif $event.type != "result" then "."
+    elif $event.is_error then "\n\($line)\n"
+    else "\n\($event.result // "")\n" end'
+}
 
 if [ -f "${HOME}/.agent-env" ]; then
   chmod 600 "${HOME}/.agent-env"
