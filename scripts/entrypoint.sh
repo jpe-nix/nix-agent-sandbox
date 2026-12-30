@@ -769,7 +769,7 @@ case "${AGENT_TOOL}" in
     unset ZAI_API_KEY
     zcode_tools=()
     # Research reads pages from the open web, so it gets no tool that reads files, writes or runs commands.
-    [ "${AGENT_RESEARCH:-}" != 1 ] || zcode_tools=(--disallowed-tools "Bash Read Grep Glob Edit Write Agent Task Skill js CreateWorkflow AmendWorkflow SaveWorkflow EvalWorkflowSnippet FillWorkflowHole")
+    [ "${AGENT_RESEARCH:-}" != 1 ] || zcode_tools=(--disallowed-tools "Bash Read Grep Glob Edit Write Agent Task Skill js CreateSession ForkSession SendToSession CreateWorkflow AmendWorkflow SaveWorkflow EvalWorkflowSnippet FillWorkflowHole")
     zcode --prompt "${AGENT_PROMPT}" --mode yolo "${zcode_tools[@]}" || status=$?
     ;;
   opencode | opencode-local | opencode-qwen | opencode-qwencloud)
