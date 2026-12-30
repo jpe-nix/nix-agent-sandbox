@@ -16,10 +16,10 @@ concurrency:
 jobs:
   build:
     name: Build (${{ matrix.arch }})
-    # Intentionally non-negotiable: a Nix image build past 20 minutes is a
-    # dependency or closure regression. Do not raise this cap; fix the root
-    # cause so the failed required check blocks the regression instead.
-    timeout-minutes: 20
+    outputs:
+      targets: ${{ steps.scope.outputs.targets }}
+    # Keep image builds within the 15-minute CI cap; reduce closure cost instead of raising it.
+    timeout-minutes: 15
     strategy:
       matrix:
         include:
@@ -114,12 +114,11 @@ jobs:
           docker push "ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest-$ARCH"
 
   suite:
-    # The full flake suite runs beside the image build on a push to main, so
-    # neither one pushes the other past the 20-minute cap. The manifest job
-    # waits for both: the multi-arch tag moves only when the suite passes.
+    # Run the full suite on main pushes and dispatcher changes selected by CI scope.
     name: Full flake suite (${{ matrix.arch }})
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    timeout-minutes: 20
+    needs: build
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && contains(needs.build.outputs.targets, 'agent-dispatch'))
+    timeout-minutes: 15
     strategy:
       matrix:
         include:

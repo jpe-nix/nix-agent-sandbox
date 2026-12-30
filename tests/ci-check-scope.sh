@@ -42,10 +42,12 @@ if env -u GITHUB_OUTPUT bash "$selector" pull_request refs/pull/1/merge scripts/
   exit 1
 fi
 
-# The full flake suite is its own job on a push to main, beside the image build.
+# The full flake suite runs on main pushes and pull requests that select the dispatcher.
 grep -Fq "name: Build (\${{ matrix.arch }})" "$workflow"
-grep -A 1 -F -- 'name: Full flake suite (' "$workflow" |
-  grep -Fq "if: github.event_name == 'push' && github.ref == 'refs/heads/main'"
+grep -Fq 'targets: ${{ steps.scope.outputs.targets }}' "$workflow"
+grep -A 1 -F -- 'name: Full flake suite (' "$workflow" | grep -Fq 'needs: build'
+grep -A 3 -F -- 'name: Full flake suite (' "$workflow" |
+  grep -Fq "if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && contains(needs.build.outputs.targets, 'agent-dispatch'))"
 grep -A 1 -F -- '- name: Full flake suite' "$workflow" |
   grep -Fq 'run: nix flake check -L'
 [[ $(grep -Fc 'run: nix flake check -L' "$workflow") == 1 ]]
