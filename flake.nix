@@ -191,6 +191,7 @@
                   gnutar
                   jq
                   openbao
+                  parallel
                   python3
                 ];
                 # The OpenBao Agent test runs a loopback dev server.
@@ -205,7 +206,7 @@
                   ENTRYPOINT=${./scripts/entrypoint.sh} \
                   BAO_BIN=${pkgs.openbao}/bin/bao \
                   ZAMMAD_MCP_WRAPPER_SOURCE=${./scripts/zammad-mcp.sh} \
-                  bats tests/agent-dispatch.bats tests/agent-bao-agent.bats
+                  bats -j "$NIX_BUILD_CORES" tests/agent-dispatch.bats tests/agent-bao-agent.bats
                 touch $out
               '';
           agent-cli-spool =
