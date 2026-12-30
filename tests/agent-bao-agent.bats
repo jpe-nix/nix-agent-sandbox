@@ -68,6 +68,40 @@ SH
   grep -Fq 'secret/data/apps/sandbox-agent' templates/bao-agent/zcode-mcp.ctmpl
 }
 
+@test "research flag limits ZCode tools and ordinary starts keep them" {
+  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
+  local home="$BATS_TEST_TMPDIR/research-home" tools="$BATS_TEST_TMPDIR/research-bin"
+  mkdir -p "$home" "$tools"
+  printf '%s\n' '{"zcode":{"env":[],"trackerAccess":false}}' >"$home/.agent-profiles.json"
+  bash_stub "$tools/id" <<'SH'
+echo 1000
+SH
+  git init -q "$home/work/repo"
+  git -C "$home/work/repo" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m "test: initial"
+  bash_stub "$tools/zcode-configure-key" <<'SH'
+exit 0
+SH
+  bash_stub "$tools/zcode" <<'SH'
+printf '%s\n' "$@" >"$HOME/zcode-args-$AGENT_RUN_ID"
+printf 'Research answer\n'
+SH
+  run env -i PATH="$tools:$PATH" HOME="$home" AGENT_SANDBOX=1 \
+    AGENT_TOOL=zcode AGENT_MODE=start AGENT_RESEARCH=1 AGENT_RUN_ID=research \
+    AGENT_REPO=example/repo AGENT_PROMPT=Research ZAI_API_KEY=fixture-key \
+    bash -euo pipefail "$ENTRYPOINT"
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "Research answer" ]
+  grep -Fxq -- '--disallowed-tools' "$home/zcode-args-research"
+  grep -Fxq -- 'Bash Read Grep Glob Edit Write Agent Task Skill js CreateSession ForkSession SendToSession CreateWorkflow AmendWorkflow SaveWorkflow EvalWorkflowSnippet FillWorkflowHole' \
+    "$home/zcode-args-research"
+
+  run env -i PATH="$tools:$PATH" HOME="$home" AGENT_SANDBOX=1 \
+    AGENT_TOOL=zcode AGENT_MODE=start AGENT_RUN_ID=ordinary AGENT_REPO=example/repo \
+    AGENT_PROMPT=Research ZAI_API_KEY=fixture-key bash -euo pipefail "$ENTRYPOINT"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$home/zcode-args-ordinary")" = $'--prompt\nResearch\n--mode\nyolo' ]
+}
+
 @test "entrypoint selects the OpenCode local router key field from its profile" {
   : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
   local home="$BATS_TEST_TMPDIR/local-key-home" tools="$BATS_TEST_TMPDIR/local-key-bin"

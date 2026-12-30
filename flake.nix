@@ -314,7 +314,8 @@
                   ];
                 }).config;
               withoutLiveUrlConfigJson =
-                builtins.fromJSON withoutLiveUrl.xdg.configFile."untrusted-job/config.json".text;
+                builtins.fromJSON
+                  withoutLiveUrl.xdg.configFile."untrusted-job/config.json".text;
             in
             assert allowedRepos "owner/repo" && allowedRepos "Owner/*";
             assert !(allowedRepos "owner/*x");

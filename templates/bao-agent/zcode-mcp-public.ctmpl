@@ -1,3 +1,9 @@
 {{- if eq (env "AGENT_TOOL") "zcode" -}}
+{{- if eq (env "AGENT_RESEARCH") "1" -}}
+{{- with secret "ext-ai/data/zai/main/rw" -}}
+{"mcp":{"servers":{"web-search-prime":{"type":"http","url":"https://api.z.ai/api/mcp/web_search_prime/mcp","headers":{"Authorization":"Bearer {{ .Data.data.ZAI_API_KEY }}"}},"web-reader":{"type":"http","url":"https://api.z.ai/api/mcp/web_reader/mcp","headers":{"Authorization":"Bearer {{ .Data.data.ZAI_API_KEY }}"}}}}}
+{{- end -}}
+{{- else -}}
 {"mcp":{"servers":{}}}
+{{- end -}}
 {{- end -}}

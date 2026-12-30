@@ -95,6 +95,19 @@ sanitized_git_env=$'GIT_TERMINAL_PROMPT=0\nGIT_ASKPASS=/bin/false\nGIT_CONFIG_GL
   [ "$(cat "$STUB_DIR/ssh-commands")" = "start zcode dryvist/example $prompt" ]
 }
 
+@test "research forwards for ZCode and refuses every other tool" {
+  jq '.tool = "zcode"' "$STUB_DIR/response.json" >"$STUB_DIR/next.json"
+  mv "$STUB_DIR/next.json" "$STUB_DIR/response.json"
+  run client start --tool zcode --research dryvist/example Research
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_DIR/ssh-commands")" = "start --research zcode dryvist/example Research" ]
+  rm "$STUB_DIR/ssh-commands"
+  run client start --tool opencode --research dryvist/example Research
+  [ "$status" -eq 64 ]
+  jq -e '.error == "--research requires zcode"' <<<"$output"
+  no_ssh
+}
+
 @test "start transports a valid Qwen Cloud model and drops an invalid one" {
   jq '.tool = "qwen-code-qwencloud"' "$STUB_DIR/response.json" >"$STUB_DIR/next.json"
   mv "$STUB_DIR/next.json" "$STUB_DIR/response.json"

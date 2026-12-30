@@ -1630,6 +1630,29 @@ renewals() { grep -c 'POST https://bao.test/v1/auth/token/renew-self token=s.tok
   grep -q '^+++ b/edited.txt' "$AGENT_DISPATCH_STATE_DIR/patches/$id-1.patch"
 }
 
+@test "research starts as a flagged ZCode job and never falls back" {
+  local id
+  export STUB_EXIT=76 AGENT_DISPATCH_FALLBACK_TOOL=qwen-code
+  run --separate-stderr ssh_cmd "start --research zcode dryvist/nix-ai research this"
+  [ "$status" -eq 0 ]
+  id=$(jq -r .job <<<"$output")
+  jq -e '.research == true and (has("mode") | not)' \
+    "$AGENT_DISPATCH_STATE_DIR/$id/job.json" >/dev/null
+  create_args 1
+  has_pair -e AGENT_RESEARCH=1
+  [ ! -e "$STUB_DIR/create.2" ]
+}
+
+@test "research refuses other tools through SSH and trusted-local" {
+  run --separate-stderr ssh_cmd "start --research qwen-code dryvist/nix-ai research this"
+  [ "$status" -eq 64 ]
+  [[ $stderr == "dispatch-ssh: refused" ]]
+  run --separate-stderr dispatch start --profile trusted-local --research zcode dryvist/nix-ai "research this"
+  [ "$status" -eq 64 ]
+  [[ $stderr == *"--research cannot be combined with trusted-local"* ]]
+  [ ! -e "$AGENT_DISPATCH_STATE_DIR" ]
+}
+
 @test "a progressing job reaches the four-hour backstop" {
   local id rdir
   fake_dispatch_clock

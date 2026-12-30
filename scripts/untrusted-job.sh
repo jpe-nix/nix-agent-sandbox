@@ -9,7 +9,7 @@ ssh_bin=${UNTRUSTED_JOB_SSH:-${ZCODE_JOB_SSH:-}}
 
 if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
   printf '%s\n' \
-    'Usage: untrusted-job start [--tool <tool>] [--profile trusted-local] <owner/repo> <prompt>' \
+    'Usage: untrusted-job start [--tool <tool>] [--profile trusted-local] [--research] <owner/repo> <prompt>' \
     '       untrusted-job continue <job-id> <message>' \
     '       untrusted-job status|result|cancel <job-id>' \
     '       untrusted-job result <job-id> --output FILE  (also writes the output text to FILE)' \
@@ -212,22 +212,29 @@ case "$verb" in
   start)
     requested_tool=opencode-qwencloud
     requested_profile=""
+    research=0
     if [ "${1:-}" = --tool ]; then
       [ $# -ge 2 ] || fail "usage: untrusted-job start [--tool <tool>] [--profile trusted-local] <owner/repo> <prompt>"
       requested_tool=$2
       shift 2
     fi
-    if [ "${1:-}" = --profile ]; then
-      [ "${2:-}" = trusted-local ] || fail "Unsupported start profile"
+    while [ "${1:-}" = --profile ] || [ "${1:-}" = --research ]; do
+      if [ "$1" = --research ]; then research=1; shift; continue; fi
+      [ -z "$requested_profile" ] && [ "${2:-}" = trusted-local ] || fail "Unsupported start profile"
       requested_profile=$2
       shift 2
-    fi
+    done
     [ $# -eq 2 ] || fail "usage: untrusted-job start [--tool <tool>] [--profile trusted-local] <owner/repo> <prompt>"
     tool_allowed "$requested_tool" || fail "Unsupported tool"
     fallback_tool=$fallback_tool_default
     [ -z "$fallback_tool" ] || tool_allowed "$fallback_tool" || fail "Unsupported UNTRUSTED_JOB_FALLBACK_TOOL"
     if [ -n "$requested_profile" ] && ! local_tool "$requested_tool"; then
       fail "trusted-local profile requires a -local tool"
+    fi
+    if [ "$research" = 1 ]; then
+      [ "$requested_tool" = zcode ] || fail "--research requires zcode"
+      [ -z "$requested_profile" ] || fail "--research cannot be combined with trusted-local"
+      fallback_tool=""
     fi
     allowed_repo "$1" || fail "Repository is not approved for untrusted jobs"
     valid_text "$2" || fail "Invalid prompt"
@@ -241,6 +248,7 @@ case "$verb" in
     if [ -n "$requested_profile" ]; then
       request_line+=" --profile $requested_profile"
     fi
+    [ "$research" = 0 ] || request_line+=" --research"
     if [ -n "$requested_model" ]; then
       request_line+=" --model $requested_model"
     fi

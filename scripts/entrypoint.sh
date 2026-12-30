@@ -194,6 +194,13 @@ fi
 AGENT_RUN_ID="${AGENT_RUN_ID:-$(date +%Y%m%d-%H%M%S)}"
 AGENT_MODE="${AGENT_MODE:-start}"
 
+if [ "${AGENT_RESEARCH:-}" = 1 ]; then
+  [ "${AGENT_TOOL}" = zcode ] && [ -n "${AGENT_REPO:-}" ] || {
+    echo "agent-entrypoint: AGENT_RESEARCH=1 requires ZCode and AGENT_REPO." >&2
+    exit 64
+  }
+fi
+
 case "${AGENT_MODE}" in
   start) ;;
   fix)
@@ -760,7 +767,10 @@ case "${AGENT_TOOL}" in
     zcode_credential_secret
     ZAI_API_KEY="${ZAI_API_KEY}" zcode-configure-key || exit $?
     unset ZAI_API_KEY
-    zcode --prompt "${AGENT_PROMPT}" --mode yolo || status=$?
+    zcode_tools=()
+    # Research reads pages from the open web, so it gets no tool that reads files, writes or runs commands.
+    [ "${AGENT_RESEARCH:-}" != 1 ] || zcode_tools=(--disallowed-tools "Bash Read Grep Glob Edit Write Agent Task Skill js CreateSession ForkSession SendToSession CreateWorkflow AmendWorkflow SaveWorkflow EvalWorkflowSnippet FillWorkflowHole")
+    zcode --prompt "${AGENT_PROMPT}" --mode yolo "${zcode_tools[@]}" || status=$?
     ;;
   opencode | opencode-local | opencode-qwen | opencode-qwencloud)
     # The selected profile supplies the key; OpenCode uses a listed Go model,
