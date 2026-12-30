@@ -63,6 +63,7 @@ case "$verb" in
       elif [ "$option" = --research ]; then
         if [ "$research" = 1 ]; then refuse; fi
         research=1
+        continue
       else
         if [ -n "$model" ] || ! valid_model_alias "$word"; then refuse; fi
         model=$word
@@ -83,6 +84,7 @@ case "$verb" in
       elif [ "$option" = --research ]; then
         if [ "$research" = 1 ]; then refuse; fi
         research=1
+        continue
       else
         if [ -n "$model" ] || ! valid_model_alias "$word"; then refuse; fi
         model=$word
