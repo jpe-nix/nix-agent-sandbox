@@ -36,11 +36,12 @@ test "$(ls -l "$STUB_AUTH_DIR/role-id" | cut -c2-10)" = rw-------
 test "$(ls -l "$STUB_AUTH_DIR/wrapped-secret-id" | cut -c2-10)" = rw-------
 printf '%s\n' "$2" >>"$STUB_DIR/configs"
 SH
-  for mode in start fix; do
-    if [ "$mode" = fix ]; then expected_config=read-zcode; else expected_config=write-zcode; fi
+  for mode in start fix research; do
+    if [ "$mode" = start ]; then expected_config=write-zcode; else expected_config=read-zcode; fi
     run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$BATS_TEST_TMPDIR" \
       STUB_AUTH_DIR="$auth_dir" AGENT_SANDBOX=1 AGENT_DISPATCHED_JOB=1 \
-      AGENT_TOOL=zcode AGENT_PROFILE=zcode AGENT_MODE="$mode" \
+      AGENT_TOOL=zcode AGENT_PROFILE=zcode AGENT_MODE="${mode/research/start}" \
+      AGENT_RESEARCH="$([ "$mode" != research ] || echo 1)" \
       AGENT_PROMPT='Inspect the repository' BAO_ADDR=https://bao.test \
       SANDBOX_ROLE_ID=role-id-test SANDBOX_WRAPPED_SECRET_ID=wrapped-secret-id-test \
       AGENT_OPENBAO_AUTH_DIR="$auth_dir" EXPECTED_CONFIG="$expected_config" \
@@ -51,7 +52,7 @@ SH
     [ ! -e "$auth_dir/role-id" ]
     [ ! -e "$auth_dir/wrapped-secret-id" ]
   done
-  [ "$(wc -l <"$BATS_TEST_TMPDIR/configs" | tr -d ' ')" = 2 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/configs" | tr -d ' ')" = 3 ]
 }
 
 @test "ZCode Agent templates render the subscription and tracker-free MCP config" {
