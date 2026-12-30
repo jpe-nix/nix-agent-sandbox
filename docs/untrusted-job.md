@@ -9,8 +9,7 @@ An entry may be an exact `owner/repo` or an `owner/*` pattern.
 The `zcode-job` command remains as a compatibility alias.
 The `start` syntax is `untrusted-job start --tool <tool> [--profile
 trusted-local] [--research] <owner/repo> <prompt>`. `--research` works with
-`zcode` only: the job reads web pages and answers with text. Its
-[live test](research-live-test.md) shows that it can do nothing else.
+`zcode` only: the job reads web pages and answers with text.
 
 ```sh
 untrusted-job repos
