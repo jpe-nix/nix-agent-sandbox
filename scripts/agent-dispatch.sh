@@ -46,8 +46,6 @@ JOB_ENDED=0
 JOB_REDACT_VALUES=()
 DISPATCH_CHECKIN_SECONDS=300
 DISPATCH_STALLED_CHECKS=3
-DISPATCH_NO_START_SECONDS=60
-DISPATCH_BACKSTOP_SECONDS=14400
 
 usage() {
   cat >&2 <<'EOF'
@@ -1207,7 +1205,7 @@ settle_stale_retry() {
     ended=$(cat "$rdir/ended" 2>/dev/null || true)
     if [[ $ended =~ ^[0-9]+$ ]]; then
       now=$(date +%s)
-      [ $((now - ended)) -ge 60 ] || return 1
+      [ $((now - ended)) -ge "$DISPATCH_NO_START_SECONDS" ] || return 1
     fi
   fi
   echo "fallback did not start: job manager unavailable after retrying" >"$rdir/reason"
@@ -1394,7 +1392,7 @@ finalize() {
     timeout) outcome=timeout ;;
     no_start)
       outcome=no_start
-      reason="no start record within 60 seconds"
+      reason="no start record within $DISPATCH_NO_START_SECONDS seconds"
       event_reason=${event_reason:-$reason}
       echo "$reason" >"$rdir/reason"
       ;;
@@ -1406,7 +1404,7 @@ finalize() {
       ;;
     backstop)
       outcome=backstop
-      reason="four-hour backstop reached"
+      reason="$((DISPATCH_BACKSTOP_SECONDS / 3600))-hour backstop reached"
       event_reason=${event_reason:-$reason}
       echo "$reason" >"$rdir/reason"
       ;;

@@ -5,8 +5,8 @@
   `--pids-limit`) and hardened (`--security-opt no-new-privileges`,
   `--cap-drop ALL`). Local `agent` runs use `AGENT_TIMEOUT` (default 3600s).
   `agent-dispatch` checks progress every five minutes, ends three empty checks
-  as `stalled`, and uses a four-hour `backstop`. Resource defaults live in
-  `nix/hardening.nix`; the local timeout default lives in `nix/agent-cli.nix`.
+  as `stalled`, and uses a four-hour `backstop`. Resource, start
+  and job limits live in `nix/hardening.nix`.
 - **Secret egress**: before publishing, the entrypoint runs `gitleaks` on every
   new commit of the run, including commits the tool made itself, and stops
   (redacted output) on a finding. In fix mode the host publisher also runs

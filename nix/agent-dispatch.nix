@@ -31,6 +31,8 @@ let
       AGENT_MEMORY_DEFAULT=${lib.escapeShellArg hardeningDefaults.memory}
       AGENT_CPUS_DEFAULT=${lib.escapeShellArg hardeningDefaults.cpus}
       AGENT_PIDS_LIMIT_DEFAULT=${lib.escapeShellArg hardeningDefaults.pidsLimit}
+      DISPATCH_NO_START_SECONDS=${lib.escapeShellArg hardeningDefaults.startTimeout}
+      DISPATCH_BACKSTOP_SECONDS=${lib.escapeShellArg hardeningDefaults.dispatchTimeout}
       ${lib.optionalString ntfyJobs "export AGENT_DISPATCH_NTFY_JOBS=1"}
     ''
     + builtins.readFile ../scripts/agent-dispatch-result.sh

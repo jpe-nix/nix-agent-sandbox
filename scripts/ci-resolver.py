@@ -778,13 +778,6 @@ class Resolver:
             if check.get("external_id"):
                 self.process_job(group, check, meta)
                 return
-            started = check.get("started_at") or check.get("created_at")
-            try:
-                age = self.now() - dt.datetime.fromisoformat(started.replace("Z", "+00:00")).timestamp()
-            except (AttributeError, ValueError, TypeError):
-                age = 0
-            if age > 70 * 60:
-                self.log("reclaiming stale check run for %s" % repo)
             # No external job means either a stale claim or a busy dispatcher; retry it.
         else:
             if check is None:
