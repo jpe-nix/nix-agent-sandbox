@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.50.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.49.0...v1.50.0) (2027-01-02)
+
+
+### Features
+
+* **dispatch:** add the codex-local tool ([#354](https://github.com/jpe-nix/nix-agent-sandbox/issues/354)) ([fe7f94d](https://github.com/jpe-nix/nix-agent-sandbox/commit/fe7f94dec755a8765395b64b4897062d29310164))
+
 ## [1.49.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.48.0...v1.49.0) (2027-01-02)
 
 
