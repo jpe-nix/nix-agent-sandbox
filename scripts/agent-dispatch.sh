@@ -59,7 +59,7 @@ usage:
   agent-dispatch refresh
   agent-dispatch check
 
-tools: opencode-qwencloud (default), zcode, opencode, opencode-local, opencode-qwen, cursor-agent, qwen-code-qwencloud, qwen-code, qwen-code-local, claude-router
+tools: opencode-qwencloud (default), zcode, opencode, opencode-local, opencode-qwen, cursor-agent, qwen-code-qwencloud, qwen-code, qwen-code-local, claude-router, codex-local
 fix-only tool: shell (runs the prompt as a bash command)
 EOF
   exit 64
@@ -73,7 +73,7 @@ refuse() {
 # --- Argument validation (the only validator; dispatch-ssh relies on it) ---
 valid_tool() {
   case "$1" in
-    zcode | opencode | opencode-local | opencode-qwencloud | opencode-qwen | cursor-agent | qwen-code-qwencloud | qwen-code | qwen-code-local | claude-router) ;;
+    zcode | opencode | opencode-local | opencode-qwencloud | opencode-qwen | cursor-agent | qwen-code-qwencloud | qwen-code | qwen-code-local | claude-router | codex-local) ;;
     *) return 1 ;;
   esac
 }
@@ -240,9 +240,9 @@ sandbox_role_for() {
   case "$tool:$mode" in
     zcode:fix | zcode:research) printf '%s' "${AGENT_SANDBOX_ZCODE_READ_ROLE:-sandbox-zcode-read}" ;;
     zcode:*) printf '%s' "${AGENT_SANDBOX_ZCODE_WRITE_ROLE:-sandbox-zcode-write}" ;;
-    opencode:fix | opencode-local:fix | opencode-qwen:fix | opencode-qwencloud:fix | claude-router:fix)
+    opencode:fix | opencode-local:fix | opencode-qwen:fix | opencode-qwencloud:fix | claude-router:fix | codex-local:fix)
       printf '%s' "${AGENT_SANDBOX_OPENCODE_READ_ROLE:-sandbox-opencode-read}" ;;
-    opencode:* | opencode-local:* | opencode-qwen:* | opencode-qwencloud:* | claude-router:*)
+    opencode:* | opencode-local:* | opencode-qwen:* | opencode-qwencloud:* | claude-router:* | codex-local:*)
       printf '%s' "${AGENT_SANDBOX_OPENCODE_WRITE_ROLE:-sandbox-opencode-write}" ;;
     qwen-code-local:fix | qwen-code-qwencloud:fix | qwen-code:fix)
       printf '%s' "${AGENT_SANDBOX_READ_ROLE:-sandbox-agent-read}" ;;

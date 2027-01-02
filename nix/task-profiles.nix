@@ -93,6 +93,14 @@ in {
     sandboxRouterKeyField = "sandbox_agent_local_router_llm_router_key";
     trackerAccess = false;
   };
+  # Codex against the router: local key, model medium, no subscription sign-in.
+  codex-local = {
+    batchCapable = true;
+    env = [ ];
+    routerKeyField = "OPENCODE_LOCAL_ROUTER_KEY";
+    sandboxRouterKeyField = "sandbox_agent_local_router_llm_router_key";
+    trackerAccess = false;
+  };
   opencode-qwencloud = opencodeQwencloud;
   opencode-qwen = opencodeQwencloud;
   # Claude Code headless against the router: the router picks the model per

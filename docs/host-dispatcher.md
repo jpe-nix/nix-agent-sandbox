@@ -19,7 +19,7 @@ agent-dispatch check
 
 - **Tools**: `zcode`, `opencode`, `opencode-local`,
   `opencode-qwencloud`, `qwen-code-local`, `qwen-code-qwencloud`,
-  `cursor-agent`, and `claude-router`; `opencode-qwen` and `qwen-code` remain
+  `cursor-agent`, `claude-router`, and `codex-local`; `opencode-qwen` and `qwen-code` remain
   aliases for the corresponding Qwen Cloud tools. Job ids are `j-` plus 16 hex
   digits. A batch
   job needs a credential that works without a person:
@@ -37,7 +37,9 @@ agent-dispatch check
   only by `fix`: it runs the task text as a `bash` command and needs no model
   credential. `claude-router` batch runs drive the Claude Code CLI headless
   against the router's `medium` capability with the same key; the router picks the model
-  per request and it has no terminal session.
+  per request and it has no terminal session. `codex-local` runs the Codex CLI
+  against the router's `medium` group with the same key as `opencode-local`; it
+  uses no subscription sign-in.
   Each tool runs under its own OpenBao AppRole, and `fix` runs use the read
   role. Batch `zcode` reads its Z.ai key inside the container from
   `ext-ai/data/zai/main/rw#ZAI_API_KEY`; the dispatcher does not deliver it.
@@ -46,7 +48,7 @@ agent-dispatch check
   accept `--profile trusted-local`, but private repositories remain refused
   until the host has an exact repository allowlist; the current owner-level
   allowlist is not sufficient. `cursor-agent` reads its API key through its
-  per-tool AppRole. `opencode`, `opencode-local`, and the
+  per-tool AppRole. `opencode`, `opencode-local`, `codex-local`, and the
   Qwen Cloud OpenCode profile read their selected router key from
   `secret/data/apps/sandbox-agent-router` and have no tracker access. Other
   tools keep the shared `sandbox-agent-read` and `sandbox-agent-write` roles,

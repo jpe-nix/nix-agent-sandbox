@@ -744,6 +744,8 @@ FIX_SHA=0123456789abcdef0123456789abcdef01234567
     "opencode-qwencloud fix sandbox-opencode-read"
     "claude-router start sandbox-opencode-write"
     "claude-router fix sandbox-opencode-read"
+    "codex-local start sandbox-opencode-write"
+    "codex-local fix sandbox-opencode-read"
     "cursor-agent start sandbox-cursor-write"
     "cursor-agent fix sandbox-cursor-read"
     "qwen-code-qwencloud start sandbox-agent-write"
@@ -3641,6 +3643,51 @@ SH
     _ "$tools:$PATH" "$home" "$STUB_DIR" "$ENTRYPOINT"
   [ "$status" -eq 1 ]
   [[ $output == *'codex returned an empty final message; refusing to publish.'* ]]
+}
+
+@test "codex-local talks only to the router with the key of its job" {
+  : "${ENTRYPOINT:?set ENTRYPOINT to scripts/entrypoint.sh}"
+  local home="$BATS_TEST_TMPDIR/codex-local-home" tools="$BATS_TEST_TMPDIR/codex-local-tools"
+  mkdir -p "$home" "$tools"
+  printf '%s\n' '{"codex-local":{"env":[],"trackerAccess":false}}' >"$home/.agent-profiles.json"
+  bash_stub "$tools/id" <<'SH'
+echo 1000
+SH
+  bash_stub "$tools/codex" <<'SH'
+test "$AGENT_ROUTER_KEY" = router-test-key || exit 97
+printf '%s\n' "$@" >"$STUB_DIR/codex-local-argv"
+while [ "$1" != -o ]; do shift; done
+echo done >"$2"
+SH
+  run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
+    AGENT_TOOL=codex-local AGENT_PROMPT='route this' bash -euo pipefail "$ENTRYPOINT"
+  [ "$status" -eq 64 ]
+  [[ $output == *"requires router base URL and key"* ]]
+  [ ! -e "$STUB_DIR/codex-local-argv" ]
+
+  printf '%s\n' 'AGENT_ROUTER_BASE_URL=https://router.test/v1' \
+    'AGENT_ROUTER_KEY=router-test-key' >"$home/.agent-env"
+  run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
+    AGENT_TOOL=codex-local AGENT_PROMPT='route this' bash -euo pipefail "$ENTRYPOINT"
+  [ "$status" -eq 0 ]
+  grep -qx -- medium "$STUB_DIR/codex-local-argv"
+  grep -qx -- 'model_provider=agent-router' "$STUB_DIR/codex-local-argv"
+  grep -qx -- 'model_providers.agent-router.base_url="https://router.test/v1"' "$STUB_DIR/codex-local-argv"
+  ! grep -q router-test-key "$STUB_DIR/codex-local-argv" || false
+  ! grep -q model_context_window "$STUB_DIR/codex-local-argv" || false
+
+  for tokens in 4096 0 4k; do
+    run env -i PATH="$tools:$PATH" HOME="$home" STUB_DIR="$STUB_DIR" AGENT_SANDBOX=1 \
+      AGENT_ROUTER_BASE_URL=https://router.test/v1 AGENT_ROUTER_KEY=router-test-key \
+      AGENT_OPENCODE_CONTEXT_TOKENS="$tokens" \
+      AGENT_TOOL=codex-local AGENT_PROMPT='route this' bash -euo pipefail "$ENTRYPOINT"
+    [ "$status" -eq 0 ]
+    if [ "$tokens" = 4096 ]; then
+      grep -qx -- 'model_context_window=4096' "$STUB_DIR/codex-local-argv"
+    else
+      ! grep -q model_context_window "$STUB_DIR/codex-local-argv" || false
+    fi
+  done
 }
 
 @test "every opencode run prints its own logs so a failed run names its cause" {
