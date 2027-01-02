@@ -12,6 +12,9 @@ Architecture: [docs.jacobpevans.com/autonomous-agents](https://docs.jacobpevans.
 
 - `packages.<linux>.agent-image`: OCI image with coding CLIs, ZCode Web/Server,
   Vikunja/Zammad MCP, git/gh/nix, repo checks, and nix-ai rendered configs.
+- `packages.<linux>.agent-image-<tag>`: The same runtime with one coding tool:
+  `codex`, `agy`, `zcode`, `qwen-code`, `opencode` or `cursor`; `base` has none.
+  CI publishes each under its tag, and they share the layers of `base`.
 - `packages.*.agent-cli`: `agent run|shell` dispatches through Apple `container`
   on macOS or Docker, locally or remotely with `--host`.
 - `packages.*.agent-dispatch`: `agent-dispatch` and `dispatch-ssh` run the job

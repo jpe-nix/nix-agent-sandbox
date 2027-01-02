@@ -120,12 +120,10 @@
           zcode-job = self.packages.${system}.untrusted-job;
           default = self.packages.${system}.agent-cli;
         }
-        // lib.optionalAttrs (lib.elem system linuxSystems) {
-          agent-image =
-            let
-              npmMcpPackages = import "${nix-ai.outPath}/modules/mcp/packages-npm.nix" { inherit pkgs; };
-            in
-            pkgs.callPackage ./nix/agent-image.nix {
+        // lib.optionalAttrs (lib.elem system linuxSystems) (
+          let
+            npmMcpPackages = import "${nix-ai.outPath}/modules/mcp/packages-npm.nix" { inherit pkgs; };
+            images = pkgs.callPackages ./nix/agent-image.nix {
               renderAutonomous = nix-ai.lib.renderAutonomous;
               sharedInstructions = "${ai-llm-prompts}/auto-ai-agent/instructions/AGENTS.md";
               inherit repoCheckToolchain;
@@ -135,8 +133,16 @@
               inherit (pkgs) opencode;
               cursorAgent = pkgs.cursor-cli;
               qwenCode = llm-agents.packages.${system}.qwen-code;
+              antigravityCli = llm-agents.packages.${system}.antigravity-cli;
             };
-        }
+          in
+          {
+            agent-image = images.latest;
+            # Every image under its tag: one build for the workflow.
+            agent-images = pkgs.linkFarm "agent-images" images;
+          }
+          // lib.mapAttrs' (tag: lib.nameValuePair "agent-image-${tag}") (removeAttrs images [ "latest" ])
+        )
       );
 
       devShells = forSystems allSystems (
@@ -158,7 +164,15 @@
       formatter = forSystems allSystems (system: (pkgsFor system).nixfmt);
 
       checks = import ./nix/checks.nix {
-        inherit allSystems forSystems lib linuxSystems nix-ai pkgsFor self;
+        inherit
+          allSystems
+          forSystems
+          lib
+          linuxSystems
+          nix-ai
+          pkgsFor
+          self
+          ;
       };
     };
 }
