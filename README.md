@@ -82,8 +82,8 @@ tool process or its mode-0600 MCP config; dispatched-job files are removed at ex
 ## Tools
 
 `zcode`, `opencode`, `opencode-local`, `opencode-qwencloud`,
-`qwen-code-local`, `qwen-code-qwencloud`, `cursor-agent`, and
-`claude-router`; `shell` is accepted only by `fix`. `opencode-qwen` and
+`qwen-code-local`, `qwen-code-qwencloud`, `cursor-agent`, `claude-router`, and
+`codex-local`; `shell` is accepted only by `fix`. `opencode-qwen` and
 `qwen-code` are Qwen Cloud aliases.
 
 ## Host dispatcher

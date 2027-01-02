@@ -4,7 +4,7 @@
 # Contract (all via environment):
 #   AGENT_SANDBOX=1   set by the image itself; refusal guard below
 #   AGENT_PROMPT      required (unless AGENT_SHELL=1): the task
-#   AGENT_TOOL        claude | claude-router | codex | qwen | qwen-code | qwen-code-qwencloud |
+#   AGENT_TOOL        claude | claude-router | codex | codex-local | qwen | qwen-code | qwen-code-qwencloud |
 #                     zcode | opencode | opencode-qwen | opencode-qwencloud |
 #                     cursor-agent | zcode-web (default: claude)
 #   AGENT_REPO        optional owner/name to clone, branch, and PR against
@@ -39,7 +39,7 @@ fi
 
 AGENT_TOOL="${AGENT_TOOL:-claude}"
 case "${AGENT_TOOL}" in
-  qwen | zcode | opencode | opencode-local | claude-router | shell | cursor-agent | zcode-web)
+  qwen | zcode | opencode | opencode-local | claude-router | codex-local | shell | cursor-agent | zcode-web)
     if [ -n "${AGENT_PROFILE:-}" ] && [ "${AGENT_PROFILE}" != "${AGENT_TOOL}" ]; then
       echo "agent-entrypoint: routed tool '${AGENT_TOOL}' requires its matching task profile." >&2
       exit 64
@@ -236,6 +236,7 @@ case "${AGENT_TOOL}" in
   opencode-qwen) AGENT_PROFILE="${AGENT_PROFILE:-opencode-qwencloud}" ;;
   opencode-qwencloud) AGENT_PROFILE="${AGENT_PROFILE:-opencode-qwencloud}" ;;
   claude-router) AGENT_PROFILE="${AGENT_PROFILE:-claude-router}" ;;
+  codex-local) AGENT_PROFILE="${AGENT_PROFILE:-codex-local}" ;;
   shell)
     AGENT_PROFILE="${AGENT_PROFILE:-shell}"
     [ "${AGENT_MODE}" = fix ] || {
@@ -345,7 +346,7 @@ if [ "${openbao_child}" != 1 ] && \
   [ "${AGENT_RESEARCH:-}" != 1 ] || openbao_agent_config=/etc/openbao-agent/read.hcl
   case "${AGENT_TOOL}" in
     zcode) openbao_agent_config="${openbao_agent_config%.hcl}-zcode.hcl" ;;
-    opencode | opencode-local | opencode-qwen | opencode-qwencloud | claude-router) openbao_agent_config="${openbao_agent_config%.hcl}-opencode.hcl" ;;
+    opencode | opencode-local | opencode-qwen | opencode-qwencloud | claude-router | codex-local) openbao_agent_config="${openbao_agent_config%.hcl}-opencode.hcl" ;;
     qwen-code | qwen-code-qwencloud | qwen-code-local) openbao_agent_config="${openbao_agent_config%.hcl}-qwen.hcl" ;;
     cursor-agent) openbao_agent_config="${openbao_agent_config%.hcl}-cursor.hcl" ;;
     *)
@@ -725,7 +726,24 @@ case "${AGENT_TOOL}" in
       fi
     fi
     ;;
-  codex)
+  codex | codex-local)
+    codex_args=()
+    if [ "${AGENT_TOOL}" = codex-local ]; then
+      if [ -z "${AGENT_ROUTER_BASE_URL:-}" ] || [ -z "${AGENT_ROUTER_KEY:-}" ]; then
+        echo "agent-entrypoint: codex-local requires router base URL and key." >&2
+        exit 64
+      fi
+      # Codex reads the key from the variable that env_key names.
+      export AGENT_ROUTER_KEY
+      codex_args=(-m medium -c model_provider=agent-router
+        -c 'model_providers.agent-router.name="Agent Router"'
+        -c "model_providers.agent-router.base_url=\"${AGENT_ROUTER_BASE_URL}\""
+        -c 'model_providers.agent-router.env_key="AGENT_ROUTER_KEY"'
+        -c 'model_providers.agent-router.wire_api="responses"')
+      if [[ ${AGENT_OPENCODE_CONTEXT_TOKENS:-} =~ ^[1-9][0-9]*$ ]]; then
+        codex_args+=(-c "model_context_window=${AGENT_OPENCODE_CONTEXT_TOKENS}")
+      fi
+    fi
     # approval_policy=never + sandbox_mode=danger-full-access come from the
     # baked config.toml; the container is the sandbox. --skip-git-repo-check
     # is required for a --repo-less run (cwd is $HOME/work, not a git repo);
@@ -739,7 +757,7 @@ case "${AGENT_TOOL}" in
       echo "agent-entrypoint: could not create the Codex output file." >&2
       exit 1
     }
-    codex exec --skip-git-repo-check -o "${codex_output_file}" "${AGENT_PROMPT}" </dev/null || {
+    codex exec --skip-git-repo-check "${codex_args[@]}" -o "${codex_output_file}" "${AGENT_PROMPT}" </dev/null || {
       status=$?
       echo "agent-entrypoint: codex exited with status ${status}; refusing to publish." >&2
       exit "${status}"
@@ -861,7 +879,7 @@ case "${AGENT_TOOL}" in
     exec zcode-web-supervisor
     ;;
   *)
-    echo "agent-entrypoint: unknown AGENT_TOOL '${AGENT_TOOL}' (claude|claude-router|codex|qwen|qwen-code|qwen-code-qwencloud|qwen-code-local|zcode|opencode|opencode-local|opencode-qwen|opencode-qwencloud|shell|cursor-agent|zcode-web)" >&2
+    echo "agent-entrypoint: unknown AGENT_TOOL '${AGENT_TOOL}' (claude|claude-router|codex|codex-local|qwen|qwen-code|qwen-code-qwencloud|qwen-code-local|zcode|opencode|opencode-local|opencode-qwen|opencode-qwencloud|shell|cursor-agent|zcode-web)" >&2
     exit 64
     ;;
 esac

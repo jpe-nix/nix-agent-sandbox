@@ -17,7 +17,7 @@ if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
     'start and continue wait up to UNTRUSTED_JOB_WAIT seconds (default 240, range 1..290).' \
     'Set UNTRUSTED_JOB_JSON=1 for the original immediate JSON response.' \
     'A rate-limited or without provider balance zcode job (exit 76) retries once with UNTRUSTED_JOB_FALLBACK_TOOL (default qwen-code; empty disables).' \
-    'tools: opencode-qwencloud (default), zcode, opencode, opencode-local, opencode-qwen, cursor-agent, qwen-code-qwencloud, qwen-code, qwen-code-local, claude-router'
+    'tools: opencode-qwencloud (default), zcode, opencode, opencode-local, opencode-qwen, cursor-agent, qwen-code-qwencloud, qwen-code, qwen-code-local, claude-router, codex-local'
   exit 0
 fi
 
@@ -35,7 +35,7 @@ fail() {
 # suite fails when the two lists differ.
 tool_allowed() {
   case "$1" in
-    zcode | opencode | opencode-local | opencode-qwencloud | opencode-qwen | cursor-agent | qwen-code-qwencloud | qwen-code | qwen-code-local | claude-router) ;;
+    zcode | opencode | opencode-local | opencode-qwencloud | opencode-qwen | cursor-agent | qwen-code-qwencloud | qwen-code | qwen-code-local | claude-router | codex-local) ;;
     *) return 1 ;;
   esac
 }

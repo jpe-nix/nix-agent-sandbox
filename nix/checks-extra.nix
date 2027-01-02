@@ -151,18 +151,19 @@
         ${builtins.toJSON (import ./egress-domains.nix)}
         EOF
         jq -e '
-          ([to_entries[] | select(.value.batchCapable == true) | .key] | sort) == ["claude-router", "cursor-agent", "dev", "opencode", "opencode-local", "opencode-qwen", "opencode-qwencloud", "qwen", "qwen-code", "qwen-code-local", "qwen-code-qwencloud", "zai", "zcode", "zcode-web"] and
+          ([to_entries[] | select(.value.batchCapable == true) | .key] | sort) == ["claude-router", "codex-local", "cursor-agent", "dev", "opencode", "opencode-local", "opencode-qwen", "opencode-qwencloud", "qwen", "qwen-code", "qwen-code-local", "qwen-code-qwencloud", "zai", "zcode", "zcode-web"] and
           .opencode.trackerAccess == false and .["opencode-local"].trackerAccess == false and
           .["opencode-qwen"].trackerAccess == false and .["opencode-qwencloud"].trackerAccess == false and
           .zcode.env == [] and .zcode.trackerAccess == false and
           (.zcode | has("routerKeyField") or has("sandboxRouterKeyField") | not) and
           .zai.env == ["ZAI_SUBSCRIPTION_KEY"] and
           .["zcode-web"].env == ["ZAI_SUBSCRIPTION_KEY", "AGENT_WEB_TOKEN"] and
-          .["claude-router"].trackerAccess == false and
+          .["claude-router"].trackerAccess == false and .["codex-local"].trackerAccess == false and
           .opencode.env == [] and .opencode.routerKeyField == "OPENCODE_ROUTER_KEY" and
           .opencode.sandboxRouterKeyField == "sandbox_agent_router_llm_router_key" and
           .["opencode-local"].env == [] and .["opencode-local"].routerKeyField == "OPENCODE_LOCAL_ROUTER_KEY" and
           .["opencode-local"].sandboxRouterKeyField == "sandbox_agent_local_router_llm_router_key" and
+          .["codex-local"] == .["opencode-local"] and
           .["opencode-qwen"].env == [] and .["opencode-qwen"].routerKeyField == "OPENCODE_ROUTER_KEY" and
           .["opencode-qwen"].sandboxRouterKeyField == "sandbox_agent_router_llm_router_key" and
           .["opencode-qwencloud"] == .["opencode-qwen"] and
@@ -178,7 +179,7 @@
           .["qwen-code-local"].sandboxRouterKeyField == "sandbox_agent_local_router_llm_router_key" and
           (.["qwen-code"] | has("ttyLogin") | not) and
           (.["cursor-agent"] | has("routerKeyField") | not) and
-          ([.zai, .["opencode-local"], .["opencode-qwen"], .["opencode-qwencloud"], .["qwen-code-local"], .["qwen-code-qwencloud"], .["zcode-web"], .["claude-router"]] | all(has("ttyLogin") | not)) and
+          ([.zai, .["opencode-local"], .["opencode-qwen"], .["opencode-qwencloud"], .["qwen-code-local"], .["qwen-code-qwencloud"], .["zcode-web"], .["claude-router"], .["codex-local"]] | all(has("ttyLogin") | not)) and
           ([.zcode, .opencode, .["cursor-agent"]] | all(.ttyLogin == true))
         ' profiles.json >/dev/null
         jq -e '

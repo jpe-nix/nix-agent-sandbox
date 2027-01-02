@@ -48,8 +48,8 @@ The previous `ZCODE_JOB_*` environment variable names remain accepted, with
 the `UNTRUSTED_JOB_*` names taking precedence.
 `start --tool` selects `opencode-qwencloud` (default), `zcode`, `opencode`,
 `opencode-local`, `qwen-code-qwencloud`, `qwen-code-local`,
-`cursor-agent`, or `claude-router`. The old names `opencode-qwen` and
-`qwen-code` remain working aliases for their Qwen Cloud profiles. The
+`cursor-agent`, `claude-router`, or `codex-local`. The old names
+`opencode-qwen` and `qwen-code` remain working aliases for their Qwen Cloud profiles. The
 dispatcher reports the requested tool, and each job reports the tool it ran
 under. `--profile trusted-local` is
 accepted only for `*-local` tools, but private repositories remain refused until
