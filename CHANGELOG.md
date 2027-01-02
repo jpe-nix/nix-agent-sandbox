@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.49.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.48.0...v1.49.0) (2027-01-02)
+
+
+### Features
+
+* **image:** build a base image and one image per coding tool ([#352](https://github.com/jpe-nix/nix-agent-sandbox/issues/352)) ([5679289](https://github.com/jpe-nix/nix-agent-sandbox/commit/5679289410e41a7995826a6158c9bffd394a49d8))
+
 ## [1.48.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.47.0...v1.48.0) (2027-01-01)
 
 
