@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.48.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.47.0...v1.48.0) (2027-01-01)
+
+
+### Features
+
+* **dispatch:** read the start and job limits from the hardening defaults ([#350](https://github.com/jpe-nix/nix-agent-sandbox/issues/350)) ([1206348](https://github.com/jpe-nix/nix-agent-sandbox/commit/1206348629f84bf97bd6df46af6a9429dfc47512))
+
 ## [1.47.0](https://github.com/jpe-nix/nix-agent-sandbox/compare/v1.46.0...v1.47.0) (2026-12-30)
 
 
