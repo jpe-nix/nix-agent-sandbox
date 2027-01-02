@@ -160,16 +160,6 @@ jobs:
       - name: Smoke-test image as non-root
         run: nix develop --command bats tests/agent-image-smoke.bats
 
-      - name: Measure start time
-        if: github.event_name == 'pull_request' && matrix.image.tag != 'latest'
-        env:
-          TAG: ${{ matrix.image.tag }}
-        run: |
-          docker pull -q ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest
-          docker image ls ghcr.io/jpe-nix/nix-agent-sandbox/agent
-          nix run --inputs-from . nixpkgs#hyperfine -- -N --warmup 2 --runs 20 -L tag "latest,$TAG" \
-            'docker run --rm --entrypoint true ghcr.io/jpe-nix/nix-agent-sandbox/agent:{tag}'
-
       - name: Push to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
