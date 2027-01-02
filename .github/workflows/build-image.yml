@@ -31,6 +31,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      tags: ${{ steps.images.outputs.tags }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,17 +91,26 @@ jobs:
           done
           nix build -L "${attrs[@]}"
 
-      - name: Build image
+      # One job builds every image, because they share most of their store paths.
+      - name: Build images
         if: steps.scope.outputs.image == 'true'
-        run: nix build -L .#agent-image
+        run: nix build -L .#agent-images
 
-      - name: Load image
+      - name: Load images
+        id: images
         if: steps.scope.outputs.image == 'true'
-        run: ./result | docker load
+        run: |
+          set -euo pipefail
+          for image in result/*; do "$image" | docker load; done
+          echo "tags=$(jq -cn '$ARGS.positional | map(ltrimstr("result/"))' --args result/*)" >> "$GITHUB_OUTPUT"
 
-      - name: Smoke-test image as non-root
+      - name: Smoke-test images as non-root
         if: steps.scope.outputs.image == 'true'
-        run: nix develop --command bats tests/agent-image-smoke.bats
+        run: |
+          for image in result/*; do
+            AGENT_IMAGE_UNDER_TEST="ghcr.io/jpe-nix/nix-agent-sandbox/agent:${image##*/}" \
+              nix develop --command bats tests/agent-image-smoke.bats
+          done
 
       - name: Push to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -109,9 +120,7 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-          docker tag ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest \
-            "ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest-$ARCH"
-          docker push "ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest-$ARCH"
+          bash .github/scripts/push-images.sh "$ARCH"
 
   gate:
     needs: [build]
@@ -167,10 +176,13 @@ jobs:
         run: nix flake check -L
 
   manifest:
-    name: Multi-arch manifest
+    name: Multi-arch manifest (${{ matrix.tag }})
     needs: [build, suite]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     timeout-minutes: 5
+    strategy:
+      matrix:
+        tag: ${{ fromJSON(needs.build.outputs.tags) }}
     runs-on: ubuntu-26.04
     permissions:
       packages: write
@@ -179,9 +191,8 @@ jobs:
         env:
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ghcr.io/jpe-nix/nix-agent-sandbox/agent:${{ matrix.tag }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-          docker manifest create ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest \
-            ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest-amd64 \
-            ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest-arm64
-          docker manifest push ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest
+          docker manifest create "$IMAGE" "$IMAGE-amd64" "$IMAGE-arm64"
+          docker manifest push "$IMAGE"

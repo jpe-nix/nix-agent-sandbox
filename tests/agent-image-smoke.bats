@@ -6,18 +6,39 @@ setup() {
   export SANDBOX_IMAGE_UNDER_TEST="${AGENT_IMAGE_UNDER_TEST:-ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest}"
 }
 
-@test "all agent CLIs print a version as uid 1000 without baked OpenCode provider config" {
+@test "the image holds exactly its own agent CLIs, which print a version as uid 1000 without baked OpenCode provider config" {
+  local expected
+  case "${SANDBOX_IMAGE_UNDER_TEST##*:}" in
+    latest) expected="claude codex cursor-agent opencode qwen zcode" ;;
+    base) expected="" ;;
+    cursor) expected=cursor-agent ;;
+    qwen-code) expected=qwen ;;
+    *) expected=${SANDBOX_IMAGE_UNDER_TEST##*:} ;;
+  esac
   run docker run --rm --user 1000:1000 --entrypoint /bin/bash "$SANDBOX_IMAGE_UNDER_TEST" \
     -euo pipefail -c '
       test "$(id -u)" = 1000
       test ! -e /home/agent/.config/opencode/opencode.json
-      for binary in qwen zcode opencode cursor-agent; do
-        command -v "$binary" >/dev/null
+      found=()
+      for binary in agy claude codex cursor-agent opencode qwen zcode; do
+        command -v "$binary" >/dev/null || continue
+        found+=("$binary")
         version="$("$binary" --version)"
         test -n "$version"
       done
-    '
+      echo "found: ${found[*]}"
+      test "${found[*]}" = "$1"
+    ' smoke "$expected"
   [ "$status" -eq 0 ]
+}
+
+@test "a tool image starts with the layers of the base image" {
+  local image=${SANDBOX_IMAGE_UNDER_TEST%:*} layers='{{json .RootFS.Layers}}'
+  [ "${SANDBOX_IMAGE_UNDER_TEST##*:}" != latest ] || skip "the image of all tools has its own layers"
+  # The last layer of an image holds its links and home directory.
+  jq -en --argjson base "$(docker image inspect --format "$layers" "$image:base")" \
+    --argjson tool "$(docker image inspect --format "$layers" "$SANDBOX_IMAGE_UNDER_TEST")" \
+    '$base[:-1] as $shared | ($shared | length) > 1 and $tool[:($shared | length)] == $shared'
 }
 
 @test "repo-check toolchain and find are on PATH as uid 1000 without network" {
