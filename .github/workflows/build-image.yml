@@ -114,8 +114,8 @@ jobs:
     name: Image (${{ matrix.image.tag }}, ${{ matrix.arch }})
     needs: [build]
     if: needs.build.outputs.images != '' && needs.build.outputs.images != '[]'
-    # The cap of the build job holds here too: fix a slow image, do not raise it.
-    timeout-minutes: 20
+    # Fix a slow image; do not raise this cap.
+    timeout-minutes: 10
     strategy:
       matrix:
         image: ${{ fromJSON(needs.build.outputs.images) }}
