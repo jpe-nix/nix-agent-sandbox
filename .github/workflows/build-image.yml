@@ -191,6 +191,7 @@ jobs:
     uses: JacobPEvans/.github/.github/workflows/_ci-gate.yml@v1
     with:
       caller_jobs: ${{ toJSON(needs) }}
+      caller_allowed_skips: images
 
   suite:
     # The full flake suite runs beside the image build on a push to main, so
