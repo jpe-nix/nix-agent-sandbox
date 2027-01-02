@@ -29,10 +29,10 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.runner }}
     permissions:
+      actions: read
       contents: read
-      packages: write
     outputs:
-      tags: ${{ steps.images.outputs.tags }}
+      images: ${{ steps.images.outputs.images }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,26 +91,74 @@ jobs:
           done
           nix build -L "${attrs[@]}"
 
-      # One job builds every image, because they share most of their store paths.
-      - name: Build images
-        if: steps.scope.outputs.image == 'true'
-        run: nix build -L .#agent-images
-
-      - name: Load images
+      # The last good run on main published its images, so a run that failed or
+      # was replaced in the queue leaves its changes to the next one.
+      - name: Select changed images
         id: images
         if: steps.scope.outputs.image == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for image in result/*; do "$image" | docker load; done
-          echo "tags=$(jq -cn '$ARGS.positional | map(ltrimstr("result/"))' --args result/*)" >> "$GITHUB_OUTPUT"
+          published=$(gh run list --workflow build-image.yml --branch main --event push \
+            --status success --limit 1 --json headSha --jq '.[0].headSha')
+          images=$(bash .github/scripts/changed-images.sh "$published")
+          echo "images=$images" | tee -a "$GITHUB_OUTPUT"
 
-      - name: Smoke-test images as non-root
-        if: steps.scope.outputs.image == 'true'
-        run: |
-          for image in result/*; do
-            AGENT_IMAGE_UNDER_TEST="ghcr.io/jpe-nix/nix-agent-sandbox/agent:${image##*/}" \
-              nix develop --command bats tests/agent-image-smoke.bats
-          done
+      # The cache that this job saves on main holds the store paths of every image.
+      - name: Build images for the cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: nix build -L --no-link .#agent-images
+
+  images:
+    name: Image (${{ matrix.image.tag }}, ${{ matrix.arch }})
+    needs: [build]
+    if: needs.build.outputs.images != '' && needs.build.outputs.images != '[]'
+    # The cap of the build job holds here too: fix a slow image, do not raise it.
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        image: ${{ fromJSON(needs.build.outputs.images) }}
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      AGENT_IMAGE_UNDER_TEST: ghcr.io/jpe-nix/nix-agent-sandbox/agent:${{ matrix.image.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        # Held at 3.24.5: cache-nix-action cannot merge a 3.25.0 store database (nix-community/cache-nix-action#372).
+        uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
+
+      - name: Get Nix version
+        id: nixver
+        run: echo "version=$(nix --version | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Nix Store
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-${{ runner.os }}-${{ matrix.arch }}-${{ steps.nixver.outputs.version }}-${{ hashFiles('flake.lock') }}
+          restore-prefixes-first-match: |
+            nix-${{ runner.os }}-${{ matrix.arch }}-${{ steps.nixver.outputs.version }}-
+          # The build job saves this key; two writers would race for it.
+          save: false
+
+      - name: Build image
+        env:
+          ATTR: ${{ matrix.image.attr }}
+        run: nix build -L ".#$ATTR"
+
+      - name: Load image
+        run: ./result | docker load
+
+      - name: Smoke-test image as non-root
+        run: nix develop --command bats tests/agent-image-smoke.bats
 
       - name: Push to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -120,10 +168,11 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-          bash .github/scripts/push-images.sh "$ARCH"
+          docker tag "$AGENT_IMAGE_UNDER_TEST" "$AGENT_IMAGE_UNDER_TEST-$ARCH"
+          docker push "$AGENT_IMAGE_UNDER_TEST-$ARCH"
 
   gate:
-    needs: [build]
+    needs: [build, images]
     if: ${{ always() && github.event_name == 'pull_request' }}
     permissions:
       contents: read
@@ -176,13 +225,13 @@ jobs:
         run: nix flake check -L
 
   manifest:
-    name: Multi-arch manifest (${{ matrix.tag }})
-    needs: [build, suite]
+    name: Multi-arch manifest (${{ matrix.image.tag }})
+    needs: [build, images, suite]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     timeout-minutes: 5
     strategy:
       matrix:
-        tag: ${{ fromJSON(needs.build.outputs.tags) }}
+        image: ${{ fromJSON(needs.build.outputs.images) }}
     runs-on: ubuntu-26.04
     permissions:
       packages: write
@@ -191,7 +240,7 @@ jobs:
         env:
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IMAGE: ghcr.io/jpe-nix/nix-agent-sandbox/agent:${{ matrix.tag }}
+          IMAGE: ghcr.io/jpe-nix/nix-agent-sandbox/agent:${{ matrix.image.tag }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
           docker manifest create "$IMAGE" "$IMAGE-amd64" "$IMAGE-arm64"

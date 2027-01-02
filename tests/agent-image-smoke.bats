@@ -33,12 +33,13 @@ setup() {
 }
 
 @test "a tool image starts with the layers of the base image" {
-  local image=${SANDBOX_IMAGE_UNDER_TEST%:*} layers='{{json .RootFS.Layers}}'
-  [ "${SANDBOX_IMAGE_UNDER_TEST##*:}" != latest ] || skip "the image of all tools has its own layers"
-  # The last layer of an image holds its links and home directory.
-  jq -en --argjson base "$(docker image inspect --format "$layers" "$image:base")" \
-    --argjson tool "$(docker image inspect --format "$layers" "$SANDBOX_IMAGE_UNDER_TEST")" \
-    '$base[:-1] as $shared | ($shared | length) > 1 and $tool[:($shared | length)] == $shared'
+  local tag=${SANDBOX_IMAGE_UNDER_TEST##*:} base tool
+  [ "$tag" != latest ] || skip "the image of all tools has its own layers"
+  # An image script names the plan that fixes its layers, so neither image is loaded for this.
+  base=$(grep -o '/nix/store/[^" ]*-conf.json' "$(nix build --no-link --print-out-paths ".#agent-image-base")")
+  tool=$(grep -o '/nix/store/[^" ]*-conf.json' "$(nix build --no-link --print-out-paths ".#agent-image-$tag")")
+  jq -en --slurpfile base "$base" --slurpfile tool "$tool" \
+    '$base[0].store_layers as $shared | ($shared | length) > 1 and $tool[0].store_layers[:($shared | length)] == $shared'
 }
 
 @test "repo-check toolchain and find are on PATH as uid 1000 without network" {
