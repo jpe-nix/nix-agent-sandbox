@@ -52,7 +52,9 @@ grep -A 1 -F -- 'name: Full flake suite (' "$workflow" |
 grep -A 1 -F -- '- name: Full flake suite' "$workflow" |
   grep -Fq 'run: nix flake check -L'
 [[ $(grep -Fc 'run: nix flake check -L' "$workflow") == 1 ]]
-# The multi-arch tag moves only after the image build and the suite both pass.
-grep -Fq 'needs: [build, suite]' "$workflow"
+# The multi-arch tag moves only after the image jobs and the suite both pass.
+grep -Fq 'needs: [build, images, suite]' "$workflow"
+# The required gate waits for the image jobs.
+grep -A 1 -F 'gate:' "$workflow" | grep -Fq 'needs: [build, images]'
 
 echo 'CI event and path selection contract passed.'

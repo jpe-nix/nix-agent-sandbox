@@ -1,6 +1,8 @@
-# The agent runtime image.
+# The agent runtime images, as an attribute set of tag to image: `latest`
+# holds the tools together, `base` holds none, and the others add one tool
+# to `base`.
 #
-# One OCI image, two consumers: Apple `container` on macOS (aarch64-linux)
+# Two consumers: Apple `container` on macOS (aarch64-linux)
 # and Docker on a remote Linux host (x86_64-linux). Runs as the
 # non-root `agent` user (uid 1000) — Claude Code hard-rejects bypass mode
 # as root, and nothing in here needs root. No sudo in the image.
@@ -18,6 +20,7 @@
   runCommand,
   writeShellApplication,
   writeTextDir,
+  antigravityCli,
   bashInteractive,
   cacert,
   claude-code,
@@ -118,11 +121,13 @@ let
   ]
   ++ repoCheckToolchain.checkToolchain;
 
-  entrypoint = writeShellApplication {
-    name = "agent-entrypoint";
-    runtimeInputs = toolPackages ++ basePackages;
-    text = builtins.readFile ../scripts/entrypoint.sh;
-  };
+  mkEntrypoint =
+    runtimeInputs:
+    writeShellApplication {
+      name = "agent-entrypoint";
+      inherit runtimeInputs;
+      text = builtins.readFile ../scripts/entrypoint.sh;
+    };
 
   # Bake every autonomous config from the single nix-ai source. The attrset
   # is path -> contents, so a new tool config added upstream lands here
@@ -131,7 +136,7 @@ let
     ".config/opencode/opencode.json"
   ];
 
-  configFiles = lib.mapAttrsToList (
+  configFiles = lib.mapAttrs (
     path: contents: writeTextDir "${lib.removePrefix "/" homeDir}/${path}" contents
   ) autonomousFiles;
 
@@ -141,62 +146,24 @@ let
     builtins.toJSON (import ./task-profiles.nix)
   );
 
-  baoAgentFiles = lib.mapAttrsToList (path: contents: writeTextDir path contents) {
-    "etc/openbao-agent/read.hcl" =
-      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
-        (builtins.readFile ../templates/bao-agent/read.hcl);
-    "etc/openbao-agent/write.hcl" =
-      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
-        (builtins.readFile ../templates/bao-agent/write.hcl);
-    "etc/openbao-agent/read-public.hcl" =
-      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
-        (builtins.readFile ../templates/bao-agent/read-public.hcl);
-    "etc/openbao-agent/write-public.hcl" =
-      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
-        (builtins.readFile ../templates/bao-agent/write-public.hcl);
-    "etc/openbao-agent/read-zcode.hcl" =
-      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
-        (builtins.readFile ../templates/bao-agent/read-zcode.hcl);
-    "etc/openbao-agent/write-zcode.hcl" =
-      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
-        (builtins.readFile ../templates/bao-agent/write-zcode.hcl);
-    "etc/openbao-agent/read-opencode.hcl" =
-      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
-        (builtins.readFile ../templates/bao-agent/read-opencode.hcl);
-    "etc/openbao-agent/write-opencode.hcl" =
-      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
-        (builtins.readFile ../templates/bao-agent/write-opencode.hcl);
-    "etc/openbao-agent/read-qwen.hcl" =
-      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
-        (builtins.readFile ../templates/bao-agent/read-qwen.hcl);
-    "etc/openbao-agent/write-qwen.hcl" =
-      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
-        (builtins.readFile ../templates/bao-agent/write-qwen.hcl);
-    "etc/openbao-agent/read-cursor.hcl" =
-      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
-        (builtins.readFile ../templates/bao-agent/read-cursor.hcl);
-    "etc/openbao-agent/write-cursor.hcl" =
-      lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ]
-        (builtins.readFile ../templates/bao-agent/write-cursor.hcl);
-    "etc/openbao-agent/templates/router-key.ctmpl" =
-      builtins.readFile ../templates/bao-agent/router-key.ctmpl;
-    "etc/openbao-agent/templates/vikunja-token.ctmpl" =
-      builtins.readFile ../templates/bao-agent/vikunja-token.ctmpl;
-    "etc/openbao-agent/templates/zammad-token.ctmpl" =
-      builtins.readFile ../templates/bao-agent/zammad-token.ctmpl;
-    "etc/openbao-agent/templates/opencode-config.ctmpl" =
-      builtins.readFile ../templates/bao-agent/opencode-config.ctmpl;
-    "etc/openbao-agent/templates/zai-key.ctmpl" =
-      builtins.readFile ../templates/bao-agent/zai-key.ctmpl;
-    "etc/openbao-agent/templates/zcode-mcp.ctmpl" =
-      builtins.readFile ../templates/bao-agent/zcode-mcp.ctmpl;
-    "etc/openbao-agent/templates/zcode-mcp-public.ctmpl" =
-      builtins.readFile ../templates/bao-agent/zcode-mcp-public.ctmpl;
-    "etc/openbao-agent/templates/qwen-mcp.ctmpl" =
-      builtins.readFile ../templates/bao-agent/qwen-mcp.ctmpl;
-    "etc/openbao-agent/templates/qwen-mcp-public.ctmpl" =
-      builtins.readFile ../templates/bao-agent/qwen-mcp-public.ctmpl;
-  };
+  # The Agent configs, with this image's entrypoint, and their templates.
+  baoAgentFiles =
+    entrypoint:
+    lib.attrValues (
+      lib.mapAttrs' (
+        name: _:
+        let
+          path = "etc/openbao-agent/${lib.optionalString (lib.hasSuffix ".ctmpl" name) "templates/"}${name}";
+        in
+        lib.nameValuePair path (
+          writeTextDir path (
+            lib.replaceStrings [ "@AGENT_ENTRYPOINT@" ] [ "${entrypoint}/bin/agent-entrypoint" ] (
+              builtins.readFile (../templates/bao-agent + "/${name}")
+            )
+          )
+        )
+      ) (builtins.readDir ../templates/bao-agent)
+    );
 
   # The section "Native first" of the shared instructions; its text lives only in the catalog.
   nativeFirst =
@@ -207,20 +174,20 @@ let
 
   # One text for every job tool, at the path where each tool looks for it.
   jobInstructions =
-    map
-      (
-        path:
-        writeTextDir "${lib.removePrefix "/" homeDir}/${path}" (
-          builtins.readFile ../templates/AGENTS.md + nativeFirst
-        )
-      )
+    lib.genAttrs
       [
         ".claude/CLAUDE.md"
         ".codex/AGENTS.md"
         ".config/opencode/AGENTS.md"
         ".qwen/QWEN.md"
         ".zcode/AGENTS.md"
-      ];
+      ]
+      (
+        path:
+        writeTextDir "${lib.removePrefix "/" homeDir}/${path}" (
+          builtins.readFile ../templates/AGENTS.md + nativeFirst
+        )
+      );
 
   etcFiles = runCommand "agent-etc" { } ''
     mkdir -p $out/etc
@@ -260,52 +227,172 @@ let
       ship-strategy = api
     EOF
   '';
+
+  mkAgentImage =
+    {
+      tag,
+      entrypoint,
+      contents,
+      env ? [ ],
+      layeringPipeline ? null,
+    }:
+    dockerTools.streamLayeredImage {
+      name = "ghcr.io/jpe-nix/nix-agent-sandbox/agent";
+      inherit tag contents layeringPipeline;
+
+      fakeRootCommands = ''
+        mkdir -p ./home/agent/work ./tmp
+        chown -R 1000:1000 ./home/agent
+        chmod 1777 ./tmp
+      '';
+
+      config = {
+        User = "1000:1000";
+        WorkingDir = "${homeDir}/work";
+        Entrypoint = [ "${entrypoint}/bin/agent-entrypoint" ];
+        Env = [
+          "HOME=${homeDir}"
+          "USER=agent"
+          # The refusal guard in the entrypoint keys off this; it exists only
+          # inside this image, never on a host.
+          "AGENT_SANDBOX=1"
+          "SSL_CERT_FILE=${cacert}/etc/ssl/certs/ca-bundle.crt"
+          "NIX_SSL_CERT_FILE=${cacert}/etc/ssl/certs/ca-bundle.crt"
+          "GIT_SSL_CAINFO=${cacert}/etc/ssl/certs/ca-bundle.crt"
+          # nixpkgs git reads its system config from its own store path; point it at the image's.
+          "GIT_CONFIG_SYSTEM=/etc/gitconfig"
+          # Packages can't run their own install scripts; npm and npx both read this.
+          "NPM_CONFIG_IGNORE_SCRIPTS=true"
+        ]
+        ++ env
+        ++ [
+          "AGENT_MCP_VIKUNJA_COMMAND=${vikunjaMcp}/bin/vikunja-mcp"
+          "AGENT_MCP_ZAMMAD_COMMAND=${zammadMcp}/bin/sandbox-zammad-mcp"
+          "AGENT_MCP_ZAMMAD_ARGS=[]"
+          "PATH=/bin:/usr/bin"
+        ];
+      };
+    };
+
+  # This is the bundled provider catalog consumed alongside ZCode's
+  # personal provider config (see nix-ai modules/zcode/web.nix).
+  zcodeEnv = [
+    "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE=${zcodeWeb}/lib/zcode/apps/zcode-cli/packages/cli/dist/provider/zcode-builtin.json"
+  ];
+
+  # A tool's own packages are found through /bin, so a tool update leaves the base as it is.
+  baseEntrypoint = mkEntrypoint basePackages;
+  baseContents = [
+    vikunjaMcp
+    zammadMcpWrapper
+  ]
+  ++ basePackages
+  ++ baoAgentFiles baseEntrypoint
+  ++ [
+    profilesFile
+    etcFiles
+  ];
+
+  # One image per tool: the base plus the tool's packages and the files under its home directory.
+  mkToolImage =
+    tag:
+    {
+      packages ? [ ],
+      home ? null,
+      env ? [ ],
+    }:
+    mkAgentImage {
+      inherit tag env;
+      entrypoint = baseEntrypoint;
+      contents =
+        packages
+        ++ lib.optionals (home != null) (
+          lib.attrValues (lib.filterAttrs (path: _: lib.hasPrefix home path) (configFiles // jobInstructions))
+        )
+        ++ baseContents;
+      # Every image puts the base's store paths in the same layers, so the tool images share them.
+      # fromImage would store the paths that a tool has in common with the base a second time.
+      layeringPipeline = [
+        [
+          "subcomponent_out"
+          (map toString baseContents)
+        ]
+        [
+          "over"
+          "main"
+          [
+            "pipe"
+            [
+              [ "popularity_contest" ]
+              [
+                "limit_layers"
+                80
+              ]
+            ]
+          ]
+        ]
+        [
+          "over"
+          "rest"
+          [
+            "pipe"
+            [
+              [ "popularity_contest" ]
+              [
+                "limit_layers"
+                20
+              ]
+            ]
+          ]
+        ]
+      ];
+    };
 in
-dockerTools.streamLayeredImage {
-  name = "ghcr.io/jpe-nix/nix-agent-sandbox/agent";
-  tag = "latest";
-
-  contents =
-    toolPackages
-    ++ basePackages
-    ++ configFiles
-    ++ baoAgentFiles
-    ++ jobInstructions
-    ++ [
-      profilesFile
-      etcFiles
-    ];
-
-  fakeRootCommands = ''
-    mkdir -p ./home/agent/work ./tmp
-    chown -R 1000:1000 ./home/agent
-    chmod 1777 ./tmp
-  '';
-
-  config = {
-    User = "1000:1000";
-    WorkingDir = "${homeDir}/work";
-    Entrypoint = [ "${entrypoint}/bin/agent-entrypoint" ];
-    Env = [
-      "HOME=${homeDir}"
-      "USER=agent"
-      # The refusal guard in the entrypoint keys off this; it exists only
-      # inside this image, never on a host.
-      "AGENT_SANDBOX=1"
-      "SSL_CERT_FILE=${cacert}/etc/ssl/certs/ca-bundle.crt"
-      "NIX_SSL_CERT_FILE=${cacert}/etc/ssl/certs/ca-bundle.crt"
-      "GIT_SSL_CAINFO=${cacert}/etc/ssl/certs/ca-bundle.crt"
-      # nixpkgs git reads its system config from its own store path; point it at the image's.
-      "GIT_CONFIG_SYSTEM=/etc/gitconfig"
-      # Packages can't run their own install scripts; npm and npx both read this.
-      "NPM_CONFIG_IGNORE_SCRIPTS=true"
-      # This is the bundled provider catalog consumed alongside ZCode's
-      # personal provider config (see nix-ai modules/zcode/web.nix).
-      "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE=${zcodeWeb}/lib/zcode/apps/zcode-cli/packages/cli/dist/provider/zcode-builtin.json"
-      "AGENT_MCP_VIKUNJA_COMMAND=${vikunjaMcp}/bin/vikunja-mcp"
-      "AGENT_MCP_ZAMMAD_COMMAND=${zammadMcp}/bin/sandbox-zammad-mcp"
-      "AGENT_MCP_ZAMMAD_ARGS=[]"
-      "PATH=/bin:/usr/bin"
-    ];
+lib.mapAttrs mkToolImage {
+  base = { };
+  codex = {
+    packages = [ codex ];
+    home = ".codex/";
   };
+  agy.packages = [ antigravityCli ];
+  zcode = {
+    packages = [
+      zcodeWeb
+      zcodeWebSupervisor
+      zcodeWebTask
+    ];
+    home = ".zcode/";
+    env = zcodeEnv;
+  };
+  qwen-code = {
+    packages = [ qwenCode ];
+    home = ".qwen/";
+  };
+  opencode = {
+    packages = [ opencode ];
+    home = ".config/opencode/";
+  };
+  cursor.packages = [ cursorAgent ];
+}
+// {
+  # Every tool except Antigravity in one image.
+  latest =
+    let
+      entrypoint = mkEntrypoint (toolPackages ++ basePackages);
+    in
+    mkAgentImage {
+      tag = "latest";
+      inherit entrypoint;
+      env = zcodeEnv;
+      contents =
+        toolPackages
+        ++ basePackages
+        ++ lib.attrValues configFiles
+        ++ baoAgentFiles entrypoint
+        ++ lib.attrValues jobInstructions
+        ++ [
+          profilesFile
+          etcFiles
+        ];
+    };
 }

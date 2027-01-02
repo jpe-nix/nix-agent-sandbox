@@ -6,18 +6,40 @@ setup() {
   export SANDBOX_IMAGE_UNDER_TEST="${AGENT_IMAGE_UNDER_TEST:-ghcr.io/jpe-nix/nix-agent-sandbox/agent:latest}"
 }
 
-@test "all agent CLIs print a version as uid 1000 without baked OpenCode provider config" {
+@test "the image holds exactly its own agent CLIs, which print a version as uid 1000 without baked OpenCode provider config" {
+  local expected
+  case "${SANDBOX_IMAGE_UNDER_TEST##*:}" in
+    latest) expected="claude codex cursor-agent opencode qwen zcode" ;;
+    base) expected="" ;;
+    cursor) expected=cursor-agent ;;
+    qwen-code) expected=qwen ;;
+    *) expected=${SANDBOX_IMAGE_UNDER_TEST##*:} ;;
+  esac
   run docker run --rm --user 1000:1000 --entrypoint /bin/bash "$SANDBOX_IMAGE_UNDER_TEST" \
     -euo pipefail -c '
       test "$(id -u)" = 1000
       test ! -e /home/agent/.config/opencode/opencode.json
-      for binary in qwen zcode opencode cursor-agent; do
-        command -v "$binary" >/dev/null
+      found=()
+      for binary in agy claude codex cursor-agent opencode qwen zcode; do
+        command -v "$binary" >/dev/null || continue
+        found+=("$binary")
         version="$("$binary" --version)"
         test -n "$version"
       done
-    '
+      echo "found: ${found[*]}"
+      test "${found[*]}" = "$1"
+    ' smoke "$expected"
   [ "$status" -eq 0 ]
+}
+
+@test "a tool image starts with the layers of the base image" {
+  local tag=${SANDBOX_IMAGE_UNDER_TEST##*:} base tool
+  [ "$tag" != latest ] || skip "the image of all tools has its own layers"
+  # An image script names the plan that fixes its layers, so neither image is loaded for this.
+  base=$(grep -o '/nix/store/[^" ]*-conf.json' "$(nix build --no-link --print-out-paths ".#agent-image-base")")
+  tool=$(grep -o '/nix/store/[^" ]*-conf.json' "$(nix build --no-link --print-out-paths ".#agent-image-$tag")")
+  jq -en --slurpfile base "$base" --slurpfile tool "$tool" \
+    '$base[0].store_layers as $shared | ($shared | length) > 1 and $tool[0].store_layers[:($shared | length)] == $shared'
 }
 
 @test "repo-check toolchain and find are on PATH as uid 1000 without network" {
