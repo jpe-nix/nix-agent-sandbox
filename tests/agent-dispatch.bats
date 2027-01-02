@@ -3717,6 +3717,31 @@ SH
   no_secret_on_a_command_line
 }
 
+@test "status returns the patch of a trusted-local job only after both secret checks" {
+  local dispatcher tool profile text leak patch reason
+  dispatcher=$(make_dispatcher '{"qwen-code-local":{"env":[],"routerKeyField":"QWEN_CODE_ROUTER_KEY","batchCapable":true},"qwen-code-qwencloud":{"env":[],"routerKeyField":"QWEN_CODE_ROUTER_KEY","batchCapable":true}}')
+  while IFS='|' read -r tool profile text leak patch reason; do
+    printf '%s\n' 'diff --git a/x.txt b/x.txt' "+$text" >"$STUB_DIR/work.diff"
+    export STUB_WORK_DIFF="$STUB_DIR/work.diff" STUB_GITLEAKS_FAIL="$leak"
+    # shellcheck disable=SC2086 # an empty profile is no argument
+    run --separate-stderr "$dispatcher" start $profile "$tool" dryvist/nix-ai "do the thing"
+    [ "$(jq -r .state <<<"$output")" = succeeded ]
+    run --separate-stderr "$dispatcher" status "$(jq -r .job <<<"$output")"
+    [ "$(jq -r .reason <<<"$output")" = "$reason" ]
+    if [ "$patch" = yes ]; then
+      [ "$(jq -r .patch <<<"$output")" = "$(cat "$STUB_DIR/work.diff")" ]
+    else
+      [ "$(jq -r .patch <<<"$output")" = "" ]
+    fi
+  done <<'CASES'
+qwen-code-local|--profile trusted-local|plain text||yes|
+qwen-code-local|--profile trusted-local|plain text|1|no|guard: the secret check refused the patch
+qwen-code-local|--profile trusted-local|ghs_minted_secret||no|guard: the secret check refused the patch
+qwen-code-local|--profile trusted-local|qwen-code-router-secret-value||no|guard: the secret check refused the patch
+qwen-code-qwencloud||plain text||no|
+CASES
+}
+
 @test "no changes leaves no patch; an unreadable work tree is recorded as unknown" {
   local id
   run --separate-stderr dispatch start qwen-code dryvist/nix-ai "do the thing"

@@ -124,7 +124,9 @@ agent-dispatch check
   directory, and the job JSON carries `changes` (`files`, `lines`, `patch`;
   `unknown` when the volume cannot be read; `over_cap` when the diff exceeds
   the cap and is dropped). Each finished run appends one JSON line, without
-  model output, to `jobs.jsonl` in the state directory.
+  model output, to `jobs.jsonl` in the state directory. For a `trusted-local`
+  job that succeeded, `status` also returns the diff itself in `patch`, after
+  gitleaks and a search for the job's own credentials; otherwise it is empty.
 
 The image also runs the upstream ZCode Web/Server and includes
 `zcode-web-task`. The task client reads a prompt from stdin and writes a JSON

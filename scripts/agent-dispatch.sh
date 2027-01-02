@@ -475,6 +475,16 @@ job_json() {
     "$dir/job.json"
 }
 
+# status_json <id>: the job JSON, with the checked patch of the latest run.
+status_json() {
+  local run patch=/dev/null
+  run=$(latest_run "$1")
+  if [ -e "$STATE_DIR/$1/runs/$run/patch_checked" ] && [ -f "$STATE_DIR/patches/$1-$run.patch" ]; then
+    patch="$STATE_DIR/patches/$1-$run.patch"
+  fi
+  job_json "$1" | jq -c --rawfile patch "$patch" '. + {patch: $patch}'
+}
+
 # The fixed-format result. Every value was validated or generated here; no
 # model output reaches it.
 result_lines() {
@@ -1076,6 +1086,29 @@ save_work() {
   jq -c --arg patch "$name" '. + {patch: $patch}' <<<"$counts" >"$rdir/changes.json"
 }
 
+# check_patch <id> <run> <service-token>: let `status` return the saved patch
+# of a run, once it holds no credential of the job and no known secret format.
+check_patch() {
+  local rdir="$STATE_DIR/$1/runs/$2" patch="$STATE_DIR/patches/$1-$2.patch" tmp bucket key value clean=1
+  [ -f "$patch" ] || return 0
+  # The container reads its router key itself, so the key is not in JOB_REDACT_VALUES.
+  bucket=$(bao_req GET "$BUCKET" "$3") || bucket=""
+  key=$(jq -r --arg t "$(tool_profile "$(job_get "$1" .tool)")" '.[$t].routerKeyField // empty' <<<"$AGENT_TASK_PROFILES")
+  key=$(field "$key")
+  [ -n "$key" ] || clean=0
+  for value in "$key" "${JOB_REDACT_VALUES[@]}"; do
+    if fix_contains_credential "$patch" "$value"; then clean=0; fi
+  done
+  tmp=$(mktemp -d)
+  cp "$patch" "$tmp/"
+  if [ "$clean" = 1 ] && fix_gitleaks "$tmp"; then
+    touch "$rdir/patch_checked"
+  else
+    echo "guard: the secret check refused the patch" >"$rdir/reason"
+  fi
+  rm -rf "$tmp"
+}
+
 # save_patch_ready_diff <id> <run> <container>: copy only the entrypoint's
 # leak-scanned unified diff into the result store. No GitHub API write occurs.
 save_patch_ready_diff() {
@@ -1374,6 +1407,9 @@ finalize() {
     fi
     chmod 600 "$rdir/log"
     if [ -n "$(job_get "$id" .repo)" ]; then save_work "$id" "$run"; fi
+    if [ "$state" = succeeded ] && [ "$(job_get "$id" .trust_profile)" = trusted-local ]; then
+      check_patch "$id" "$run" "$tok"
+    fi
     docker rm -f "$cid" >/dev/null 2>&1 || true
   fi
   if [ "$state" = patch-ready ]; then
@@ -2576,7 +2612,7 @@ case "$cmd" in
   status)
     [ $# -eq 1 ] || usage
     job_exists "$1"
-    job_json "$1"
+    status_json "$1"
     ;;
   cancel)
     [ $# -eq 1 ] || usage
